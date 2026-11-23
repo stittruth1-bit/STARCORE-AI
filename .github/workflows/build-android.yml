@@ -7,6 +7,7 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout STARCORE
         uses: actions/checkout@v4
@@ -22,4 +23,4 @@ jobs:
         with:
           name: STARCORE-Android-APK
           path: ${{ steps.buildozer.outputs.filename }}
-path: ${{ steps.buildozer.outputs.filename }}
+
