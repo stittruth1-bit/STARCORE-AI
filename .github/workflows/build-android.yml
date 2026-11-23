@@ -46,7 +46,9 @@ jobs:
         with:
           path: ~/.buildozer
           key: starcore-buildozer-${{ hashFiles('buildozer.spec') }}
-
+      - name: Clean Python-for-Android checkout
+        run: |
+          rm -rf .buildozer/android/platform/python-for-android
       - name: Build STARCORE APK
         run: |
           yes | buildozer -v android debug
