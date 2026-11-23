@@ -6,21 +6,54 @@ on:
 
 jobs:
   build-android:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04
 
     steps:
       - name: Checkout STARCORE
         uses: actions/checkout@v4
 
-      - name: Build Android APK
-        uses: ArtemSBulgakov/buildozer-action@v1
-        id: buildozer
+      - name: Set up Python
+        uses: actions/setup-python@v5
         with:
-          buildozer_version: stable
+          python-version: "3.11"
 
-      - name: Upload APK
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            git zip unzip \
+            autoconf libtool pkg-config \
+            zlib1g-dev libncurses5-dev libncursesw5-dev \
+            cmake libffi-dev libssl-dev \
+            libltdl-dev
+
+      - name: Install Buildozer
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install \
+            "buildozer==1.5.0" \
+            "Cython==0.29.36" \
+            "setuptools<70"
+
+      - name: Cache Buildozer downloads
+        uses: actions/cache@v4
+        with:
+          path: ~/.buildozer
+          key: starcore-buildozer-${{ hashFiles('buildozer.spec') }}
+
+      - name: Build STARCORE APK
+        run: |
+          yes | buildozer -v android debug
+
+      - name: Upload STARCORE APK
         uses: actions/upload-artifact@v4
         with:
           name: STARCORE-Android-APK
-          path: ${{ steps.buildozer.outputs.filename }}
-
+          path: bin/*.apk
+          if-no-files-found: error
