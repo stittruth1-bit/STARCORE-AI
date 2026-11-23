@@ -22,3 +22,4 @@ jobs:
         with:
           name: STARCORE-Android-APK
           path: ${{ steps.buildozer.outputs.filename }}
+path: ${{ steps.buildozer.outputs.filename }}
