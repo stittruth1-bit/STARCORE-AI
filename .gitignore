@@ -1,0 +1,11 @@
+.venv/
+buildozer-venv/
+venv/
+__pycache__/
+*.pyc
+.env
+build/
+bin/
+.gradle/
+starcore-build.log
+models/*.gguf

@@ -1,0 +1,49 @@
+import json
+import urllib.request
+from config import SYSTEM_PROMPT, MAX_MEMORY_ITEMS
+
+class StarcoreBrain:
+    def __init__(self, memory):
+        self.memory = memory
+        self.url = "http://127.0.0.1:8080/v1/chat/completions"
+
+    def reply(self, user_text: str) -> str:
+        history = self.memory.recent(MAX_MEMORY_ITEMS)
+        messages = [
+            {"role": "system", "content": SYSTEM_PROMPT}
+        ]
+
+        for item in history:
+            messages.append({
+                "role": item["role"],
+                "content": item["content"]
+            })
+
+        messages.append({
+            "role": "user",
+            "content": user_text + " /no_think"
+        })
+
+        payload = {
+            "messages": messages,
+            "temperature": 0.7,
+            "max_tokens": 512
+        }
+
+        request = urllib.request.Request(
+            self.url,
+            data=json.dumps(payload).encode(),
+            headers={"Content-Type": "application/json"}
+        )
+
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                result = json.loads(response.read().decode())
+
+            answer = result["choices"][0]["message"]["content"].strip()
+            self.memory.add("user", user_text)
+            self.memory.add("assistant", answer)
+            return answer
+
+        except Exception as error:
+            return f"STARCORE ERROR: {error}"
