@@ -54,9 +54,13 @@ jobs:
           path: ~/.buildozer
           key: starcore-buildozer-v2-${{ hashFiles('buildozer.spec') }}
 
+      - 
       - name: Build STARCORE APK
+        env:
+          PIP_PLATFORM: android_24_arm64_v8a
         run: |
           yes | buildozer -v android debug
+
 
       - name: Upload STARCORE APK
         if: always()
