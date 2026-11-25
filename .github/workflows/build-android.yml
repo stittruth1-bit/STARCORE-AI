@@ -36,18 +36,12 @@ jobs:
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip
-          python -m pip install \
-            buildozer==1.5.0 \
-            Cython==0.29.36
+          python -m pip install buildozer==1.5.0 Cython==0.29.36
 
       - name: Build STARCORE APK
-        env:
-          PIP_PLATFORM: ''
-          PIP_PYTHON_VERSION: ''
-          PIP_ABI: ''
-          PIP_IMPLEMENTATION: ''
         run: |
-          buildozer -v android debug
+          unset PIP_PLATFORM PIP_PYTHON_VERSION PIP_ABI PIP_IMPLEMENTATION
+          yes | buildozer -v android debug
 
       - name: Upload STARCORE APK
         uses: actions/upload-artifact@v4
