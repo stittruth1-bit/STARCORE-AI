@@ -36,21 +36,21 @@
             libltdl-dev
 
       
-          name: Install Buildozer
+                - name: Install Buildozer
         run: |
-          unset PIP_PLATFORM
-          unset PIP_PYTHON_VERSION PIP_ABI PIP_IMPLEMENTATION
+          unset PIP_PLATFORM PIP_PYTHON_VERSION PIP_ABI PIP_IMPLEMENTATION
           python -m pip install --upgrade pip
           python -m pip install \
             buildozer==1.5.0 \
             Cython==0.29.36
+
          name: Check Buildozer configuration
         run: |
           grep "^requirements" buildozer.spec
           grep "^android.api" buildozer.spec
           grep "^android.ndk" buildozer.spec
 
-          name: Cache Buildozer downloads
+         name: Cache Buildozer downloads
         uses: actions/cache@v4
         with:
           path: ~/.buildozer
