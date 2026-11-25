@@ -1,6 +1,12 @@
 
 
-name: STARCORE Android APK Build
+      - name: Build STARCORE APK
+        env:
+          PIP_PLATFORM: android_24_arm64_v8a
+        run: |
+          yes | buildozer -v android debug
+
+
 
 on:
   workflow_dispatch:
