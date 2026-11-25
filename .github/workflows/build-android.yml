@@ -1,4 +1,5 @@
 
+
 name: STARCORE Android APK Build
 
 on:
@@ -7,6 +8,7 @@ on:
 jobs:
   build-android:
     runs-on: ubuntu-22.04
+    timeout-minutes: 90
 
     steps:
       - name: Checkout STARCORE
@@ -27,11 +29,11 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            git zip unzip \
-            autoconf libtool pkg-config \
-            zlib1g-dev libncurses5-dev libncursesw5-dev \
-            cmake libffi-dev libssl-dev \
-            libltdl-dev
+            git zip unzip autoconf automake \
+            libtool pkg-config build-essential \
+            zlib1g-dev libncurses5-dev \
+            libncursesw5-dev cmake \
+            libffi-dev libssl-dev libltdl-dev
 
       - name: Install Buildozer
         run: |
@@ -41,21 +43,25 @@ jobs:
             "Cython==0.29.36" \
             "setuptools<70"
 
+      - name: Check Buildozer configuration
+        run: |
+          test -f buildozer.spec
+          grep -E '^(requirements|android.api|android.ndk|android.archs) *=' buildozer.spec || true
+
       - name: Cache Buildozer downloads
         uses: actions/cache@v4
         with:
           path: ~/.buildozer
-          key: starcore-buildozer-${{ hashFiles('buildozer.spec') }}
-      - name: Clean Python-for-Android checkout
-        run: |
-          rm -rf .buildozer/android/platform/python-for-android
+          key: starcore-buildozer-v2-${{ hashFiles('buildozer.spec') }}
+
       - name: Build STARCORE APK
         run: |
           yes | buildozer -v android debug
 
       - name: Upload STARCORE APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: STARCORE-Android-APK
           path: bin/*.apk
-          if-no-files-found: error
+          if-no-files-found: warn
