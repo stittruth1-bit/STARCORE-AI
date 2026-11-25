@@ -1,11 +1,5 @@
 
-      - name: Build STARCORE APK
-        env:
-          PIP_PLATFORM: android_24_arm64_v8a
-        run: |
-          yes | buildozer -v android debug
-
-
+name: STARCORE Android APK Build
 
 on:
   workflow_dispatch:
@@ -22,55 +16,53 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: '3.11'
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: '17'
 
       - name: Install Android build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             git zip unzip autoconf automake \
-            libtool pkg-config build-essential \
-            zlib1g-dev libncurses5-dev \
-            libncursesw5-dev cmake \
-            libffi-dev libssl-dev libltdl-dev
+            libtool pkg-config cmake \
+            libffi-dev libssl-dev \
+            build-essential ccache \
+            libltdl-dev
 
       - name: Install Buildozer
         run: |
-          python -m pip install --upgrade pip
+          python -m pip install --upgrade "pip<26"
           python -m pip install \
-            "buildozer==1.5.0" \
-            "Cython==0.29.36" \
-            "setuptools<70"
+            buildozer==1.5.0 \
+            Cython==0.29.36
 
       - name: Check Buildozer configuration
         run: |
-          test -f buildozer.spec
-          grep -E '^(requirements|android.api|android.ndk|android.archs) *=' buildozer.spec || true
+          grep "^requirements" buildozer.spec
+          grep "^android.api" buildozer.spec
+          grep "^android.ndk" buildozer.spec
 
       - name: Cache Buildozer downloads
         uses: actions/cache@v4
         with:
           path: ~/.buildozer
-          key: starcore-buildozer-v2-${{ hashFiles('buildozer.spec') }}
+          key: starcore-android-build-v14
 
-      - 
       - name: Build STARCORE APK
         env:
           PIP_PLATFORM: android_24_arm64_v8a
         run: |
           yes | buildozer -v android debug
 
-
       - name: Upload STARCORE APK
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: STARCORE-Android-APK
           path: bin/*.apk
-          if-no-files-found: warn
+          if-no-files-found: error
