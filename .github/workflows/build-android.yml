@@ -26,6 +26,8 @@ jobs:
 
       - name: Install Android build dependencies
         run: |
+        unset PIP_PLATFORM
+unset PIP_PYTHON_VERSION PIP_ABI PIP_IMPLEMENTATION
           sudo apt-get update
           sudo apt-get install -y \
             git zip unzip autoconf automake \
