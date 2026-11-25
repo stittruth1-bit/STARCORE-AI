@@ -1,5 +1,4 @@
 
-
       - name: Build STARCORE APK
         env:
           PIP_PLATFORM: android_24_arm64_v8a
