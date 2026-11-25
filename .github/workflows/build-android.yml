@@ -1,30 +1,29 @@
+        name: Build STARCORE APK
+        run: |
+          unset PIP_PLATFORM PIP_PYTHON_VERSION PIP_ABI PIP_IMPLEMENTATION
+          yes | buildozer -v android debug
 
-name: STARCORE Android APK Build
-
-on:
-  workflow_dispatch:
-
-jobs:
-  build-android:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 90
-
-    steps:
-      - name: Checkout STARCORE
+        jobs:
+         build-android:
+         runs-on: ubuntu-22.04
+         timeout-minutes: 90
+    
+        steps:
+        name: Checkout STARCORE
         uses: actions/checkout@v4
 
-      - name: Set up Python
+        name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.11'
 
-      - name: Set up Java 17
+        name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android build dependencies
+        name: Install Android build dependencies
         run: |
           unset PIP_PLATFORM
           unset PIP_PYTHON_VERSION PIP_ABI PIP_IMPLEMENTATION
@@ -37,7 +36,7 @@ jobs:
             libltdl-dev
 
       
-      - name: Install Buildozer
+          name: Install Buildozer
         run: |
           unset PIP_PLATFORM
           unset PIP_PYTHON_VERSION PIP_ABI PIP_IMPLEMENTATION
@@ -45,25 +44,25 @@ jobs:
           python -m pip install \
             buildozer==1.5.0 \
             Cython==0.29.36
-      - name: Check Buildozer configuration
+         name: Check Buildozer configuration
         run: |
           grep "^requirements" buildozer.spec
           grep "^android.api" buildozer.spec
           grep "^android.ndk" buildozer.spec
 
-      - name: Cache Buildozer downloads
+          name: Cache Buildozer downloads
         uses: actions/cache@v4
         with:
           path: ~/.buildozer
           key: starcore-android-build-v14
 
-      - name: Build STARCORE APK
+          name: Build STARCORE APK
         env:
           PIP_PLATFORM: android_24_arm64_v8a
         run: |
           yes | buildozer -v android debug
 
-      - name: Upload STARCORE APK
+         name: Upload STARCORE APK
         if: success()
         uses: actions/upload-artifact@v4
         with:
