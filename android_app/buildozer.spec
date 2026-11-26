@@ -17,7 +17,7 @@ orientation = portrait
 fullscreen = 0
 
 android.permissions = INTERNET
-
+p4a.branch = develop
 android.ndk_api = 24
 android.api = 35
 android.minapi = 24
