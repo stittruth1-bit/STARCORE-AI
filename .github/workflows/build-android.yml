@@ -24,14 +24,11 @@ jobs:
           java-version: '17'
 
       - name: Install Android build dependencies
+        
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            git zip unzip autoconf automake \
-            libtool pkg-config cmake \
-            libffi-dev libssl-dev \
-            build-essential ccache \
-            libltdl-dev
+         export PIP_CONSTRAINT="$RUNNER_TEMP/starcore-pip-constraints.txt"
+         printf '%s\n' 'charset-normalizer==2.1.1' > "$PIP_CONSTRAINT"
+         yes | buildozer -v android debug
 
       - name: Install Buildozer
         run: |
