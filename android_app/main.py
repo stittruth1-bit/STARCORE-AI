@@ -101,7 +101,26 @@ class StarcoreAndroid(App):
 
         root.add_widget(footer)
 
-        return root
+                from kivy.uix.screenmanager import Screen, ScreenManager
+
+        screens = ScreenManager()
+
+        dashboard = Screen(name="dashboard")
+        dashboard.add_widget(root)
+        screens.add_widget(dashboard)
+
+        details = Screen(name="details")
+        panel = BoxLayout(orientation="vertical", padding=20, spacing=12)
+        self.detail_message = Label(font_size=20)
+        panel.add_widget(self.detail_message)
+
+        back = Button(text="Back to dashboard", size_hint_y=None, height=56)
+        back.bind(on_release=self.show_dashboard)
+        panel.add_widget(back)
+
+        details.add_widget(panel)
+        screens.add_widget(details)
+        return screens
 
     def update_background(self, instance, value):
         self.background.pos = instance.pos
@@ -109,6 +128,11 @@ class StarcoreAndroid(App):
 
     def show_status(self, message):
         self.status.text = message
+        self.detail_message.text = message
+        self.root.current = "details"
+
+    def show_dashboard(self, button):
+        self.root.current = "dashboard"
 
 
 if __name__ == "__main__":
