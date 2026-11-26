@@ -1,4 +1,4 @@
-from kivy.uix.screenmanager import Screen, ScreenManager
+8from kivy.uix.screenmanager import Screen, ScreenManager
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
@@ -101,8 +101,10 @@ class StarcoreAndroid(App):
             height=35
         )
 
+        
         root.add_widget(footer)
 
+        return root
                 from kivy.uix.screenmanager import Screen, ScreenManager
 
         screens = ScreenManager()
