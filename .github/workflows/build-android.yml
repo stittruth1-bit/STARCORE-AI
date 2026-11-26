@@ -23,20 +23,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Install Android build dependencies
-        
-        run: |
-         export PIP_CONSTRAINT="$RUNNER_TEMP/starcore-pip-constraints.txt"
-         printf '%s\n' 'charset-normalizer==2.1.1' > "$PIP_CONSTRAINT"
-         yes | buildozer -v android debug
-
+      
+   - name: Install Android build dependencies
+    
+     run: |
+       sudo apt-get update
+       sudo apt-get install -y git zip unzip autoconf automake libtool pkg-config zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev
       - name: Install Buildozer
         run: |
           python -m pip install "buildozer==1.5.0" "Cython==0.29.36" "setuptools==69.5.1"
           buildozer --version
 
       - name: Build STARCORE APK
-        run:  export PIP_CONSTRAINT="$RUNNER_TEMP/starcore-pip-constraints.txt"
+        run: |  
+        export PIP_CONSTRAINT="$RUNNER_TEMP/starcore-pip-constraints.txt"
               printf '%s\n' 'charset-normalizer==2.1.1' > "$PIP_CONSTRAINT"
               yes | buildozer -v android debug
       - name: Upload STARCORE APK
