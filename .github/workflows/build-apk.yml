@@ -1,4 +1,4 @@
-name: STARCORE Android APK Build
+name: STARCORE APK (Direct Build)
 
 on:
   workflow_dispatch:
@@ -35,6 +35,7 @@ jobs:
           buildozer --version
 
       - name: Build STARCORE APK
+        working-directory: android_app
         shell: bash
         run: |
           buildozer -v android debug < <(yes)
@@ -43,5 +44,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: STARCORE-Android-APK
-          path: bin/*.apk
+          path: android_app/bin/*.apk
           if-no-files-found: error
