@@ -39,10 +39,7 @@ jobs:
           python -m pip install buildozer==1.5.0 Cython==0.29.36
 
       - name: Build STARCORE APK
-        run: |
-          unset export PIP_CONSTRAINT="$RUNNER_TEMP/starcore-pip-constraints.txt"
-          printf '%s\n' 'charset-normalizer==2.1.1' > "$PIP_CONSTRAINT"
-          yes | buildozer -v android debug
+        run: export PIP_CONSTRAINT="$RUNNER_TEMP/starcore-pip-constraints.txt"
 
       - name: Upload STARCORE APK
         uses: actions/upload-artifact@v4
