@@ -1,3 +1,4 @@
+from kivy.uix.screenmanager import Screen, ScreenManager
 from kivy.app import App
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.gridlayout import GridLayout
@@ -82,9 +83,10 @@ class StarcoreAndroid(App):
                 height=110
             )
 
-            button.bind(
-                on_press=lambda instance, msg=message:
-                self.show_status(msg)
+                        button.bind(
+                on_release=lambda _, title=name, msg=message:
+                    self.open_module(title, msg)
+            )
             )
 
             grid.add_widget(button)
