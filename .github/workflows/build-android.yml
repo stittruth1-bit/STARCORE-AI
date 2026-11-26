@@ -40,7 +40,8 @@ jobs:
 
       - name: Build STARCORE APK
         run: |
-          unset PIP_PLATFORM PIP_PYTHON_VERSION PIP_ABI PIP_IMPLEMENTATION
+          unset export PIP_CONSTRAINT="$RUNNER_TEMP/starcore-pip-constraints.txt"
+          printf '%s\n' 'charset-normalizer==2.1.1' > "$PIP_CONSTRAINT"
           yes | buildozer -v android debug
 
       - name: Upload STARCORE APK
