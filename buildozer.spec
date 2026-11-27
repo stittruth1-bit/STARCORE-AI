@@ -9,6 +9,7 @@ source.include_exts = py,png,jpg,kv
 version = 0.1
 
 requirements = python3,kivy,charset-normalizer==2.1.1
+certifi
 
 orientation = portrait
 fullscreen = 0
