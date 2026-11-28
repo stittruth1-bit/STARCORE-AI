@@ -19,19 +19,38 @@ from kivy.uix.screenmanager import Screen, ScreenManager
 from kivy.uix.scrollview import ScrollView
 
 
-WEATHER_URL = "https://api.open-meteo.com/v1/forecast?" + urlencode({
-    "latitude": 55.547756,
-    "longitude": -2.8406708,
+FORECAST_API = "https://api.open-meteo.com/v1/forecast?"
+CURRENT_FIELDS = {
     "current": "temperature_2m,weather_code,wind_speed_10m",
+    "temperature_unit": "celsius",
+    "wind_speed_unit": "mph",
+}
+WATCH_LOCATIONS = (
+    ("Selkirk", 55.547756, -2.8406708, "Europe/London"),
+    ("New York", 40.71, -74.01, "America/New_York"),
+    ("Miami", 25.76, -80.19, "America/New_York"),
+)
+
+WEATHER_URL = FORECAST_API + urlencode({
+    **CURRENT_FIELDS,
+    "latitude": WATCH_LOCATIONS[0][1],
+    "longitude": WATCH_LOCATIONS[0][2],
     "daily": (
         "weather_code,temperature_2m_min,temperature_2m_max,"
         "precipitation_probability_max"
     ),
-    "timezone": "Europe/London",
+    "timezone": WATCH_LOCATIONS[0][3],
     "forecast_days": 3,
-    "temperature_unit": "celsius",
-    "wind_speed_unit": "mph",
 })
+
+GLOBAL_WATCH_URL = FORECAST_API + urlencode({
+    **CURRENT_FIELDS,
+    "latitude": ",".join(str(lat) for _, lat, _, _ in WATCH_LOCATIONS),
+    "longitude": ",".join(str(lon) for _, _, lon, _ in WATCH_LOCATIONS),
+    "timezone": ",".join(zone for _, _, _, zone in WATCH_LOCATIONS),
+    "forecast_days": 1,
+})
+
 
 WEATHER_CODES = {
     0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
@@ -48,23 +67,39 @@ WEATHER_CODES = {
 }
 
 
-def fetch_weather():
+def fetch_conditions(url):
     context = ssl.create_default_context()
     context.load_verify_locations(cafile=certifi.where())
-    with urlopen(WEATHER_URL, timeout=10, context=context) as response:
-        return format_weather(json.load(response))
+    with urlopen(url, timeout=10, context=context) as response:
+        return json.load(response)
+
+
+def fetch_weather():
+    return format_weather(fetch_conditions(WEATHER_URL))
+
+
+def fetch_global_watch():
+    data = fetch_conditions(GLOBAL_WATCH_URL)
+    sections = []
+    for (name, _, _, _), report in zip(WATCH_LOCATIONS, data, strict=True):
+        local_time, conditions = format_current(report["current"])
+        sections.append(f"[b]{name}[/b] · {local_time} local time\n{conditions}")
+
+    return "\n\n".join(sections)
+
+
+def format_current(current):
+    local_time = datetime.fromisoformat(current["time"]).strftime("%H:%M")
+    condition = WEATHER_CODES.get(current["weather_code"], "Conditions unavailable")
+    temperature = weather_value(current["temperature_2m"], "°C")
+    wind = weather_value(current["wind_speed_10m"], " mph")
+    return local_time, f"{condition} · {temperature}\nWind {wind}"
 
 
 def format_weather(data):
-    current = data["current"]
     daily = data["daily"]
-    local_time = datetime.fromisoformat(current["time"]).strftime("%H:%M")
-    condition = WEATHER_CODES.get(current["weather_code"], "Conditions unavailable")
-    sections = [
-        f"[b]Current conditions · {local_time} local time[/b]\n"
-        f"{condition} · {weather_value(current['temperature_2m'], '°C')}\n"
-        f"Wind {weather_value(current['wind_speed_10m'], ' mph')}",
-    ]
+    local_time, conditions = format_current(data["current"])
+    sections = [f"[b]Current conditions · {local_time} local time[/b]\n{conditions}"]
 
     if not daily["time"]:
         raise ValueError("Missing daily forecast")
@@ -87,6 +122,70 @@ def format_weather(data):
 
 def weather_value(value, unit):
     return "Unavailable" if value is None else f"{value:.0f}{unit}"
+
+
+class ConditionsScreen(Screen):
+
+    def __init__(self, name, heading, fetch_report, failure_message, go_back):
+        super().__init__(name=name)
+        self.fetch_report = fetch_report
+        self.failure_message = failure_message
+        panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+        panel.add_widget(Label(
+            text=heading, font_size="22sp", bold=True,
+            color=(0, 0.875, 1, 1), size_hint_y=None, height=dp(48),
+        ))
+
+        self.report = Label(
+            text="", markup=True, font_size="17sp",
+            halign="left", valign="top", size_hint_y=None,
+        )
+        self.report.bind(
+            width=lambda label, width: setattr(label, "text_size", (width, None)),
+            texture_size=lambda label, size: setattr(label, "height", size[1]),
+        )
+        self.scroll = ScrollView(do_scroll_x=False)
+        self.scroll.add_widget(self.report)
+        panel.add_widget(self.scroll)
+
+        panel.add_widget(Label(
+            text="Forecast data by Open-Meteo (open-meteo.com)",
+            font_size="13sp", size_hint_y=None, height=dp(24),
+        ))
+        self.action = Button(text="Refresh", size_hint_y=None, height=dp(48))
+        self.action.bind(on_release=self.refresh)
+        panel.add_widget(self.action)
+
+        back = Button(text="Back to dashboard", size_hint_y=None, height=dp(48))
+        back.bind(on_release=go_back)
+        panel.add_widget(back)
+        self.add_widget(panel)
+
+    def on_pre_enter(self, *_):
+        self.refresh()
+
+    def refresh(self, *_):
+        if self.action.disabled:
+            return
+        self.report.text = "Loading weather data…"
+        self.scroll.scroll_y = 1
+        self.action.disabled = True
+        Thread(target=self.request_report, daemon=True).start()
+
+    def request_report(self):
+        try:
+            report = self.fetch_report()
+            action = "Refresh"
+        except (OSError, HTTPException, ValueError, KeyError, TypeError):
+            report = self.failure_message
+            action = "Retry"
+        Clock.schedule_once(lambda _: self.show_result(report, action))
+
+    def show_result(self, report, action):
+        self.report.text = report
+        self.scroll.scroll_y = 1
+        self.action.text = action
+        self.action.disabled = False
 
 
 class StarcoreAndroid(App):
@@ -165,66 +264,21 @@ class StarcoreAndroid(App):
 
         details.add_widget(panel)
         screens.add_widget(details)
-        screens.add_widget(self.build_weather_screen())
+        screens.add_widget(ConditionsScreen(
+            name="weather",
+            heading="WEATHER · SELKIRK",
+            fetch_report=fetch_weather,
+            failure_message="Couldn’t load the Selkirk forecast. Check your connection and tap Retry.",
+            go_back=self.show_dashboard,
+        ))
+        screens.add_widget(ConditionsScreen(
+            name="global_watch",
+            heading="GLOBAL WATCH",
+            fetch_report=fetch_global_watch,
+            failure_message="Couldn’t load Global Watch. Check your connection and tap Retry.",
+            go_back=self.show_dashboard,
+        ))
         return screens
-
-    def build_weather_screen(self):
-        screen = Screen(name="weather")
-        panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
-        panel.add_widget(Label(
-            text="WEATHER · SELKIRK", font_size="22sp", bold=True,
-            color=(0, 0.875, 1, 1), size_hint_y=None, height=dp(48),
-        ))
-
-        self.weather_report = Label(
-            text="", markup=True, font_size="17sp",
-            halign="left", valign="top", size_hint_y=None,
-        )
-        self.weather_report.bind(
-            width=lambda label, width: setattr(label, "text_size", (width, None)),
-            texture_size=lambda label, size: setattr(label, "height", size[1]),
-        )
-        scroll = ScrollView(do_scroll_x=False)
-        scroll.add_widget(self.weather_report)
-        panel.add_widget(scroll)
-
-        panel.add_widget(Label(
-            text="Forecast data by Open-Meteo (open-meteo.com)",
-            font_size="13sp",
-            size_hint_y=None, height=dp(24),
-        ))
-        self.weather_action = Button(text="Refresh", size_hint_y=None, height=dp(48))
-        self.weather_action.bind(on_release=self.load_weather)
-        panel.add_widget(self.weather_action)
-
-        back = Button(text="Back to dashboard", size_hint_y=None, height=dp(48))
-        back.bind(on_release=self.show_dashboard)
-        panel.add_widget(back)
-        screen.add_widget(panel)
-        return screen
-
-    def load_weather(self, *_):
-        if self.weather_action.disabled:
-            return
-        self.weather_report.text = "Loading forecast…"
-        self.weather_report.parent.scroll_y = 1
-        self.weather_action.disabled = True
-        Thread(target=self.request_weather, daemon=True).start()
-
-    def request_weather(self):
-        try:
-            report = fetch_weather()
-            action = "Refresh"
-        except (OSError, HTTPException, ValueError, KeyError, TypeError):
-            report = "Couldn’t load the Selkirk forecast. Check your internet connection and tap Retry."
-            action = "Retry"
-        Clock.schedule_once(lambda _: self.show_weather_result(report, action))
-
-    def show_weather_result(self, report, action):
-        self.weather_report.text = report
-        self.weather_report.parent.scroll_y = 1
-        self.weather_action.text = action
-        self.weather_action.disabled = False
 
     def update_background(self, instance, value):
         self.background.pos = instance.pos
@@ -232,9 +286,9 @@ class StarcoreAndroid(App):
 
     def open_module(self, title, message):
         self.status.text = message
-        if title == "WEATHER":
-            self.root.current = "weather"
-            self.load_weather()
+        screens = {"WEATHER": "weather", "GLOBAL WATCH": "global_watch"}
+        if title in screens:
+            self.root.current = screens[title]
             return
 
         self.detail_title.text = title
