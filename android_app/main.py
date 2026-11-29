@@ -278,18 +278,39 @@ class StarcoreAndroid(App):
             failure_message="Couldn’t load Global Watch. Check your connection and tap Retry.",
             go_back=self.show_dashboard,
         ))
+
+                screens.add_widget(ConditionsScreen(
+            name="polar_monitor",
+            heading="POLAR MONITOR",
+            fetch_report=fetch_polar_monitor,
+            failure_message=(
+                "Couldn’t load station observations. Tap Retry to try again."
+            ),
+            go_back=self.show_dashboard,
+            source="Station observations via Ogimet (ogimet.com)",
+            loading="Loading station observations…",
+        ))
         return screens
 
     def update_background(self, instance, value):
         self.background.pos = instance.pos
         self.background.size = instance.size
 
-    def open_module(self, title, message):
+        def open_module(self, title, message):
         self.status.text = message
-        screens = {"WEATHER": "weather", "GLOBAL WATCH": "global_watch"}
+        screens = {
+            "WEATHER": "weather",
+            "GLOBAL WATCH": "global_watch",
+            "POLAR MONITOR": "polar_monitor",
+        }
+
         if title in screens:
             self.root.current = screens[title]
             return
+
+        self.detail_title.text = title
+        self.detail_message.text = message
+        self.root.current = "details"
 
         self.detail_title.text = title
         self.detail_message.text = message
