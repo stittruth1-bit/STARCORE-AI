@@ -1,6 +1,7 @@
 import json
+import re
 import ssl
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPException
 from threading import Thread
 from urllib.parse import urlencode
@@ -52,6 +53,19 @@ GLOBAL_WATCH_URL = FORECAST_API + urlencode({
 })
 
 
+POLAR_URL = "https://www.ogimet.com/ultimos_synops.php?estado=Anta&fmt=txt&lang=en"
+POLAR_STATIONS = (
+    ("89664", "McMurdo"),
+    ("89009", "Amundsen–Scott South Pole"),
+    ("89606", "Vostok"),
+)
+SYNOP_REPORT = re.compile(
+    r"^[ \t]*(\d{12})[ \t]+\S+[ \t]+(\d{5})[ \t]+AAXX[ \t]+"
+    r"[0-9/]{5}[ \t]+\2[ \t]+([^\r\n]+"
+    r"(?:\r?\n[ \t]+(?!\d{12}\b)[\d/][\d/ \t=]*)*)",
+    re.MULTILINE,
+)
+
 WEATHER_CODES = {
     0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
     45: "Fog", 48: "Freezing fog",
@@ -67,11 +81,65 @@ WEATHER_CODES = {
 }
 
 
-def fetch_conditions(url):
+def fetch_source(url):
     context = ssl.create_default_context()
     context.load_verify_locations(cafile=certifi.where())
     with urlopen(url, timeout=10, context=context) as response:
-        return json.load(response)
+        return response.read()
+
+
+def fetch_conditions(url):
+    return json.loads(fetch_source(url))
+
+
+def fetch_polar_monitor():
+    bulletin = fetch_source(POLAR_URL).decode("utf-8", errors="replace")
+    return format_polar_report(bulletin, datetime.now(timezone.utc))
+
+
+def format_polar_report(bulletin, now):
+    if "latest synop reports from antarctica" not in bulletin.lower():
+        raise ValueError("Unexpected Antarctic SYNOP feed")
+
+    station_ids = dict(POLAR_STATIONS)
+    readings = {}
+    for timestamp, station_id, message in SYNOP_REPORT.findall(bulletin):
+        if station_id not in station_ids:
+            continue
+        observed_at = datetime.strptime(timestamp, "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+        if observed_at > now + timedelta(minutes=5):
+            continue
+        groups = message.split("=", 1)[0].split()
+        # Section 1 places air temperature after visibility and wind, with
+        # an extra wind group when the two-digit wind speed overflows.
+        temperature_index = 2
+        if len(groups) > 2 and groups[1].endswith("99") and re.fullmatch(r"00\d{3}", groups[2]):
+            temperature_index = 3
+        temperature = None
+        if len(groups) > temperature_index and re.fullmatch(r"1[01]\d{3}", groups[temperature_index]):
+            group = groups[temperature_index]
+            temperature = int(group[2:]) / 10
+            if group[1] == "1":
+                temperature = -temperature
+        if station_id not in readings or observed_at > readings[station_id][0]:
+            readings[station_id] = observed_at, temperature
+
+    sections = []
+    for station_id, name in POLAR_STATIONS:
+        if station_id not in readings:
+            sections.append(f"[b]{name}[/b]\nNo recent station report in the feed.")
+            continue
+
+        observed_at, temperature = readings[station_id]
+        observed = observed_at.strftime("%d %b %Y · %H:%M UTC")
+        air_temperature = (
+            "Air temperature unavailable" if temperature is None
+            else f"{temperature:.1f} °C"
+        )
+        age_note = " · older than 24 hours" if now - observed_at > timedelta(hours=24) else ""
+        sections.append(f"[b]{name}[/b]\n{air_temperature}\n{observed}{age_note}")
+
+    return "\n\n".join(sections)
 
 
 def fetch_weather():
@@ -124,12 +192,29 @@ def weather_value(value, unit):
     return "Unavailable" if value is None else f"{value:.0f}{unit}"
 
 
+def run_atlas_report():
+    checked_at = datetime.now(timezone.utc).strftime("%d %b %Y · %H:%M:%S UTC")
+    return (
+        "[b]ATLAS status[/b]\n"
+        "Ready · STARCORE Aerospace\n"
+        f"Report generated {checked_at}\n\n"
+        "[b]Capabilities[/b]\n"
+        "• Aerospace research\n"
+        "• Orbital calculations\n"
+        "• Scientific analysis"
+    )
+
+
 class ConditionsScreen(Screen):
 
-    def __init__(self, name, heading, fetch_report, failure_message, go_back):
+    def __init__(self, name, heading, fetch_report, failure_message, go_back,
+                 source="Forecast data by Open-Meteo (open-meteo.com)",
+                 loading="Loading weather data…", action_label="Refresh"):
         super().__init__(name=name)
         self.fetch_report = fetch_report
         self.failure_message = failure_message
+        self.loading = loading
+        self.action_label = action_label
         panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
         panel.add_widget(Label(
             text=heading, font_size="22sp", bold=True,
@@ -149,10 +234,10 @@ class ConditionsScreen(Screen):
         panel.add_widget(self.scroll)
 
         panel.add_widget(Label(
-            text="Forecast data by Open-Meteo (open-meteo.com)",
+            text=source,
             font_size="13sp", size_hint_y=None, height=dp(24),
         ))
-        self.action = Button(text="Refresh", size_hint_y=None, height=dp(48))
+        self.action = Button(text=action_label, size_hint_y=None, height=dp(48))
         self.action.bind(on_release=self.refresh)
         panel.add_widget(self.action)
 
@@ -167,7 +252,7 @@ class ConditionsScreen(Screen):
     def refresh(self, *_):
         if self.action.disabled:
             return
-        self.report.text = "Loading weather data…"
+        self.report.text = self.loading
         self.scroll.scroll_y = 1
         self.action.disabled = True
         Thread(target=self.request_report, daemon=True).start()
@@ -175,7 +260,7 @@ class ConditionsScreen(Screen):
     def request_report(self):
         try:
             report = self.fetch_report()
-            action = "Refresh"
+            action = self.action_label
         except (OSError, HTTPException, ValueError, KeyError, TypeError):
             report = self.failure_message
             action = "Retry"
@@ -278,17 +363,24 @@ class StarcoreAndroid(App):
             failure_message="Couldn’t load Global Watch. Check your connection and tap Retry.",
             go_back=self.show_dashboard,
         ))
-
-                screens.add_widget(ConditionsScreen(
+        screens.add_widget(ConditionsScreen(
             name="polar_monitor",
             heading="POLAR MONITOR",
             fetch_report=fetch_polar_monitor,
-            failure_message=(
-                "Couldn’t load station observations. Tap Retry to try again."
-            ),
+            failure_message="Couldn’t load station observations. Tap Retry to try again.",
             go_back=self.show_dashboard,
             source="Station observations via Ogimet (ogimet.com)",
             loading="Loading station observations…",
+        ))
+        screens.add_widget(ConditionsScreen(
+            name="atlas",
+            heading="ATLAS AEROSPACE",
+            fetch_report=run_atlas_report,
+            failure_message="Couldn’t generate the ATLAS report. Tap Retry to try again.",
+            go_back=self.show_dashboard,
+            source="Offline status report",
+            loading="Generating ATLAS report…",
+            action_label="Run Atlas",
         ))
         return screens
 
@@ -296,21 +388,17 @@ class StarcoreAndroid(App):
         self.background.pos = instance.pos
         self.background.size = instance.size
 
-        def open_module(self, title, message):
+    def open_module(self, title, message):
         self.status.text = message
         screens = {
             "WEATHER": "weather",
             "GLOBAL WATCH": "global_watch",
             "POLAR MONITOR": "polar_monitor",
+            "ATLAS": "atlas",
         }
-
         if title in screens:
             self.root.current = screens[title]
             return
-
-        self.detail_title.text = title
-        self.detail_message.text = message
-        self.root.current = "details"
 
         self.detail_title.text = title
         self.detail_message.text = message
