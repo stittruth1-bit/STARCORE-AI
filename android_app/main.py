@@ -3,6 +3,7 @@ import re
 import ssl
 from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPException
+from math import isfinite, sqrt, tau
 from threading import Thread
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -18,6 +19,7 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.screenmanager import Screen, ScreenManager
 from kivy.uix.scrollview import ScrollView
+from kivy.uix.textinput import TextInput
 
 
 FORECAST_API = "https://api.open-meteo.com/v1/forecast?"
@@ -192,16 +194,19 @@ def weather_value(value, unit):
     return "Unavailable" if value is None else f"{value:.0f}{unit}"
 
 
-def run_atlas_report(run_number):
+def run_atlas_report(altitude_km, run_number):
+    # NASA Earth Fact Sheet, with distances in km and time in seconds.
+    orbit_radius_km = 6371.0 + altitude_km
+    speed_km_s = sqrt(398600.0 / orbit_radius_km)
+    period_min = tau * orbit_radius_km / speed_km_s / 60
     checked_at = datetime.now(timezone.utc).strftime("%d %b %Y · %H:%M:%S UTC")
     return (
-        "[b]ATLAS status[/b]\n"
-        "Ready · STARCORE Aerospace\n"
-        f"Run {run_number} completed · {checked_at}\n\n"
-        "[b]Capabilities[/b]\n"
-        "• Aerospace research\n"
-        "• Orbital calculations\n"
-        "• Scientific analysis"
+        "[b]Circular Earth orbit[/b]\n"
+        f"Altitude  {altitude_km:,.2f} km\n"
+        f"Orbital speed  {speed_km_s:.3f} km/s\n"
+        f"Time per orbit  {period_min:,.2f} min\n\n"
+        "Ideal circular orbit around a spherical Earth. Air resistance is ignored.\n\n"
+        f"Run {run_number} completed · {checked_at}"
     )
 
 
@@ -282,18 +287,38 @@ class AtlasScreen(ConditionsScreen):
             fetch_report=None,
             failure_message="",
             go_back=go_back,
-            source="Offline status report",
+            source="Offline educational estimate",
             action_label="Run Atlas",
         )
         self.run_count = 0
+        controls = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(48))
+        controls.add_widget(Label(text="Altitude (km)", font_size="16sp"))
+        self.altitude = TextInput(
+            text="400", multiline=False, input_type="number", font_size="18sp",
+        )
+        self.altitude.bind(on_text_validate=self.refresh)
+        controls.add_widget(self.altitude)
+        panel = self.scroll.parent
+        panel.add_widget(controls, index=panel.children.index(self.scroll) + 1)
 
     def on_pre_enter(self, *_):
         if self.run_count == 0:
-            self.report.text = "Tap Run Atlas to generate an offline status report."
+            self.report.text = "Enter an altitude in kilometres, then tap Run Atlas."
 
     def refresh(self, *_):
+        self.altitude.focus = False
+        try:
+            altitude_km = float(self.altitude.text.strip().replace(",", "."))
+        except ValueError:
+            altitude_km = float("nan")
+        if not isfinite(altitude_km) or not 160 <= altitude_km <= 100_000:
+            self.show_result(
+                "Enter an altitude from 160 to 100,000 km, then tap Run Atlas.",
+                self.action_label,
+            )
+            return
         self.run_count += 1
-        self.show_result(run_atlas_report(self.run_count), self.action_label)
+        self.show_result(run_atlas_report(altitude_km, self.run_count), self.action_label)
 
 
 class StarcoreAndroid(App):
