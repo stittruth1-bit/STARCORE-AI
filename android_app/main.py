@@ -192,12 +192,12 @@ def weather_value(value, unit):
     return "Unavailable" if value is None else f"{value:.0f}{unit}"
 
 
-def run_atlas_report():
+def run_atlas_report(run_number):
     checked_at = datetime.now(timezone.utc).strftime("%d %b %Y · %H:%M:%S UTC")
     return (
         "[b]ATLAS status[/b]\n"
         "Ready · STARCORE Aerospace\n"
-        f"Report generated {checked_at}\n\n"
+        f"Run {run_number} completed · {checked_at}\n\n"
         "[b]Capabilities[/b]\n"
         "• Aerospace research\n"
         "• Orbital calculations\n"
@@ -271,6 +271,29 @@ class ConditionsScreen(Screen):
         self.scroll.scroll_y = 1
         self.action.text = action
         self.action.disabled = False
+
+
+class AtlasScreen(ConditionsScreen):
+
+    def __init__(self, go_back):
+        super().__init__(
+            name="atlas",
+            heading="ATLAS AEROSPACE",
+            fetch_report=None,
+            failure_message="",
+            go_back=go_back,
+            source="Offline status report",
+            action_label="Run Atlas",
+        )
+        self.run_count = 0
+
+    def on_pre_enter(self, *_):
+        if self.run_count == 0:
+            self.report.text = "Tap Run Atlas to generate an offline status report."
+
+    def refresh(self, *_):
+        self.run_count += 1
+        self.show_result(run_atlas_report(self.run_count), self.action_label)
 
 
 class StarcoreAndroid(App):
@@ -372,16 +395,7 @@ class StarcoreAndroid(App):
             source="Station observations via Ogimet (ogimet.com)",
             loading="Loading station observations…",
         ))
-        screens.add_widget(ConditionsScreen(
-            name="atlas",
-            heading="ATLAS AEROSPACE",
-            fetch_report=run_atlas_report,
-            failure_message="Couldn’t generate the ATLAS report. Tap Retry to try again.",
-            go_back=self.show_dashboard,
-            source="Offline status report",
-            loading="Generating ATLAS report…",
-            action_label="Run Atlas",
-        ))
+        screens.add_widget(AtlasScreen(go_back=self.show_dashboard))
         return screens
 
     def update_background(self, instance, value):
