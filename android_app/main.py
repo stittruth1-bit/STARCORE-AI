@@ -2,7 +2,7 @@ import json
 import re
 import ssl
 from datetime import date, datetime, timedelta, timezone
-from http.client import HTTPException
+from http.client import HTTPConnection, HTTPException
 from math import isfinite, sqrt, tau
 from threading import Thread
 from urllib.parse import urlencode
@@ -11,6 +11,7 @@ from urllib.request import urlopen
 import certifi
 from kivy.app import App
 from kivy.clock import Clock
+from kivy.core.window import Window
 from kivy.graphics import Color, Rectangle
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -20,6 +21,52 @@ from kivy.uix.label import Label
 from kivy.uix.screenmanager import Screen, ScreenManager
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
+
+
+AI_SYSTEM_PROMPT = (
+    "You are STARCORE's offline assistant. Give clear, concise answers in plain text. "
+    "You can answer general questions and explain topics. You have no access to "
+    "live data, the phone's files, or STARCORE's other screens. Say when you are unsure."
+)
+
+
+def ask_local_ai(history, question):
+    messages = [{"role": "system", "content": AI_SYSTEM_PROMPT}]
+    for previous_question, previous_answer in history:
+        messages.extend((
+            {"role": "user", "content": previous_question},
+            {"role": "assistant", "content": previous_answer},
+        ))
+    messages.append({"role": "user", "content": question})
+    payload = {
+        "messages": messages,
+        "max_tokens": 384,
+        "stream": False,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    # Connect directly to the phone's loopback address, without proxies or redirects.
+    connection = HTTPConnection("127.0.0.1", 8080, timeout=120)
+    try:
+        connection.request(
+            "POST", "/v1/chat/completions",
+            body=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with connection.getresponse() as response:
+            if response.status == 503:
+                raise ValueError("The model is still loading or busy. Wait a moment, then tap Send again.")
+            if response.status != 200:
+                raise ValueError(f"The local server returned HTTP {response.status}. Check Termux, then retry.")
+            try:
+                answer = json.loads(response.read())["choices"][0]["message"]["content"]
+            except (ValueError, KeyError, IndexError, TypeError) as error:
+                raise ValueError("The local server sent an unreadable reply. Try again.") from error
+    finally:
+        connection.close()
+
+    if not isinstance(answer, str) or not answer.strip():
+        raise ValueError("The model sent an empty reply. Try a shorter question.")
+    return answer.strip()
 
 
 FORECAST_API = "https://api.open-meteo.com/v1/forecast?"
@@ -321,6 +368,116 @@ class AtlasScreen(ConditionsScreen):
         self.show_result(run_atlas_report(altitude_km, self.run_count), self.action_label)
 
 
+class AssistantScreen(Screen):
+
+    def __init__(self, go_back):
+        super().__init__(name="assistant")
+        self.history = []
+        panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+        panel.add_widget(Label(
+            text="AI ASSISTANT", font_size="22sp", bold=True,
+            color=(0, 0.875, 1, 1), size_hint_y=None, height=dp(44),
+        ))
+
+        self.transcript = GridLayout(cols=1, spacing=dp(16), size_hint_y=None)
+        self.transcript.bind(minimum_height=self.transcript.setter("height"))
+        self.scroll = ScrollView(do_scroll_x=False)
+        self.scroll.add_widget(self.transcript)
+        panel.add_widget(self.scroll)
+
+        navigation = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
+        back = Button(text="Dashboard")
+        back.bind(on_release=go_back)
+        self.clear_button = Button(text="New chat")
+        self.clear_button.bind(on_release=self.clear_chat)
+        navigation.add_widget(back)
+        navigation.add_widget(self.clear_button)
+        panel.add_widget(navigation)
+
+        composer = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+        self.question = TextInput(
+            hint_text="Ask STARCORE…", multiline=False, font_size="17sp",
+        )
+        self.question.bind(on_text_validate=self.send_question)
+        self.send_button = Button(text="Send", size_hint_x=None, width=dp(76))
+        self.send_button.bind(on_release=self.send_question)
+        composer.add_widget(self.question)
+        composer.add_widget(self.send_button)
+        panel.add_widget(composer)
+        self.add_widget(panel)
+        self.show_chat()
+
+    def on_pre_enter(self, *_):
+        self.previous_softinput_mode = Window.softinput_mode
+        Window.softinput_mode = "pan"
+
+    def on_pre_leave(self, *_):
+        self.question.focus = False
+        Window.softinput_mode = self.previous_softinput_mode
+
+    def show_chat(self, status=""):
+        lines = []
+        for question, answer in self.history:
+            lines.extend((f"You\n{question}", f"STARCORE\n{answer}"))
+        if status:
+            lines.append(status)
+        if not lines:
+            lines.append("Start llama-server in Termux, then ask a question here. Replies run on this phone.")
+        self.transcript.clear_widgets()
+        for line in lines:
+            label = Label(
+                text=line, font_size="17sp", halign="left", valign="top", size_hint_y=None,
+            )
+            label.bind(
+                width=lambda widget, width: setattr(widget, "text_size", (width, None)),
+                texture_size=lambda widget, size: setattr(widget, "height", size[1]),
+            )
+            self.transcript.add_widget(label)
+        self.scroll.scroll_y = 0 if self.history or status else 1
+
+    def clear_chat(self, *_):
+        self.history.clear()
+        self.question.text = ""
+        self.show_chat()
+
+    def send_question(self, *_):
+        question = self.question.text.strip()
+        if not question or self.send_button.disabled:
+            return
+        self.question.focus = False
+        if len(question) > 1200:
+            self.show_chat("Please shorten your question to 1,200 characters or fewer.")
+            return
+        self.question.disabled = True
+        self.send_button.disabled = True
+        self.clear_button.disabled = True
+        self.show_chat(f"You\n{question}\n\nSTARCORE is thinking…")
+        Thread(target=self.request_answer, args=(self.history[-2:], question), daemon=True).start()
+
+    def request_answer(self, history, question):
+        answer = None
+        status = ""
+        try:
+            answer = ask_local_ai(history, question)
+        except TimeoutError:
+            status = "The local model took too long. Try a shorter question."
+        except (OSError, HTTPException):
+            status = "Can’t reach the AI. Start llama-server in Termux on port 8080, then tap Send."
+        except ValueError as error:
+            status = str(error)
+        Clock.schedule_once(lambda _: self.finish_question(question, answer, status))
+
+    def finish_question(self, question, answer, status):
+        if answer is not None:
+            self.history.append((question, answer))
+            self.history = self.history[-6:]
+            self.question.text = ""
+        self.question.disabled = False
+        self.send_button.disabled = False
+        self.clear_button.disabled = False
+        self.show_chat(status)
+
+
 class StarcoreAndroid(App):
 
     def build(self):
@@ -351,7 +508,7 @@ class StarcoreAndroid(App):
         grid.bind(minimum_height=grid.setter("height"))
 
         buttons = [
-            ("AI ASSISTANT", "Assistant interface ready"),
+            ("AI ASSISTANT", "AI Assistant selected"),
             ("GLOBAL WATCH", "Global Watch module selected"),
             ("WEATHER", "Weather Intelligence selected"),
             ("ATLAS", "ATLAS Aerospace selected"),
@@ -397,6 +554,7 @@ class StarcoreAndroid(App):
 
         details.add_widget(panel)
         screens.add_widget(details)
+        screens.add_widget(AssistantScreen(go_back=self.show_dashboard))
         screens.add_widget(ConditionsScreen(
             name="weather",
             heading="WEATHER · SELKIRK",
@@ -430,6 +588,7 @@ class StarcoreAndroid(App):
     def open_module(self, title, message):
         self.status.text = message
         screens = {
+            "AI ASSISTANT": "assistant",
             "WEATHER": "weather",
             "GLOBAL WATCH": "global_watch",
             "POLAR MONITOR": "polar_monitor",
