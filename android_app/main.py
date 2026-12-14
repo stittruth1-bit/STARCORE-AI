@@ -478,6 +478,9 @@ class AssistantScreen(Screen):
         self.show_chat(status)
 
 
+from nuclear_fission import make_fission_screen
+
+
 class StarcoreAndroid(App):
 
     def build(self):
@@ -512,6 +515,7 @@ class StarcoreAndroid(App):
             ("GLOBAL WATCH", "Global Watch module selected"),
             ("WEATHER", "Weather Intelligence selected"),
             ("ATLAS", "ATLAS Aerospace selected"),
+            ("NUCLEAR FISSION", "Nuclear Fission selected"),
             ("POLAR MONITOR", "Polar monitoring selected"),
             ("TEST STARCORE", "STARCORE interface is working!"),
         ]
@@ -579,6 +583,7 @@ class StarcoreAndroid(App):
             loading="Loading station observations…",
         ))
         screens.add_widget(AtlasScreen(go_back=self.show_dashboard))
+        screens.add_widget(make_fission_screen(go_back=self.show_dashboard))
         return screens
 
     def update_background(self, instance, value):
@@ -593,6 +598,7 @@ class StarcoreAndroid(App):
             "GLOBAL WATCH": "global_watch",
             "POLAR MONITOR": "polar_monitor",
             "ATLAS": "atlas",
+            "NUCLEAR FISSION": "nuclear_fission",
         }
         if title in screens:
             self.root.current = screens[title]
