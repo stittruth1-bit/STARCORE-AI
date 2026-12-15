@@ -1,0 +1,283 @@
+"""Offline roadmap and ATLAS9 lessons for the STARCORE Android app."""
+
+from functools import partial
+from math import asinh, hypot, sqrt
+
+from kivy.metrics import dp
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.button import Button
+from kivy.uix.label import Label
+from kivy.uix.screenmanager import Screen
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.slider import Slider
+from kivy.utils import escape_markup
+
+
+ROADMAP = (
+    ("Android and offline AI", (
+        ("Local Qwen assistant", "Simpler Termux and llama.cpp setup, model health checks, "
+         "and controls for reply length and speed on Android."),
+        ("Mini Stargate", "Bring the Brain, Stargate Core, Memory, Vision, Voice, "
+         "Command Centre and Space Lab together in the Android app."),
+        ("NVIDIA and quantum computing", "Explore CUDA and Jetson where separate hardware "
+         "is available, Android acceleration on the phone, and quantum computing demos."),
+        ("ULTRON series", "Continue the naming sequence from ULTRON5. Later ideas cover "
+         "module coordination, asteroid awareness and scientific discovery."),
+        ("Doomsday Vault", "Explore offline backups and recovery copies for STARCORE, "
+         "inspired by Norway’s Svalbard Global Seed Vault."),
+    )),
+    ("Earth and Global Watch", (
+        ("Global Watch alerts", "Bring Android notifications and alert history to "
+         "regional and worldwide weather, rainfall, river levels and earthquakes."),
+        ("Antarctica Observatory", "Compare Vostok, South Pole and McMurdo against "
+         "seasonal norms, and explore sea ice, ocean conditions and polar heat."),
+        ("Ring of Fire", "Map public earthquake observations and put regional activity "
+         "in context with the Tectonic Observatory."),
+        ("Flood Diffuser Network", "Explore Ruth’s idea for floor and ground drainage "
+         "in flood-prone areas through an educational rainfall and runoff model."),
+        ("Evacuation planning", "Use fictional regional and mass evacuation scenarios "
+         "to explore transport capacity and bottlenecks."),
+        ("UK Energy Intelligence", "Explore public information on the UK power mix, "
+         "carbon intensity in southern Scotland and official energy notices."),
+    )),
+    ("Space Academy and ATLAS", (
+        ("Space Academy", "Build an Android-first 3D command centre with a virtual Earth "
+         "observatory, ISS and Artemis activities, an AI guide and optional VR."),
+        ("AZALEA and Space Intelligence", "Explore public Earth-observation and space-weather "
+         "data, ISS and Starlink passes, and satellite orbits."),
+        ("ATLAS9 Cryogenics", "Open the lesson above to explore how spacecraft "
+         "and scientific instruments operate at very low temperatures."),
+        ("ATLAS9 Torpor", "Compare two clocks on a Jupiter mission and explore "
+         "what a hypothetical reduction in a passenger’s energy use could mean."),
+        ("ATLAS learning missions", "Expand the orbit calculator into lessons on "
+         "satellites, lunar missions and asteroid observation."),
+        ("Antimatter and particle physics", "Create educational lessons on CERN, "
+         "particle physics and speculative space propulsion."),
+    )),
+    ("Energy, transport and materials", (
+        ("Fusion Power Station", "Explore China’s fusion magnet research, "
+         "superconductors and magnetic confinement through classroom-style simulations."),
+        ("Nuclear fission and waste", "Extend the civil fission lesson with a Chornobyl "
+         "Reactor 4 case study covering confinement, storage and disposal."),
+        ("Power for space", "Explore Carbon-14 battery concepts and the orbital solar ring idea."),
+        ("Wireless home power", "Compare household wireless charging concepts "
+         "through lessons on efficiency and range."),
+        ("Electric aircraft and monorail", "Add range, energy and passenger-capacity "
+         "examples for battery aircraft and electric public transport."),
+        ("Terafab and circular materials", "Explore semiconductor manufacturing and "
+         "ways to reuse and recycle acrylic offcuts and Perspex panels."),
+    )),
+    ("Accessibility, smart home and robotics", (
+        ("iLENS vision assistance", "Explore affordable vision aids for children and "
+         "people on low incomes, alongside a long-term smart contact lens concept."),
+        ("Neuralink and brain–computer interfaces", "Create an educational simulation "
+         "with lessons on signals, accessibility, privacy and ethics."),
+        ("Smart home", "Explore Heatmiser NeoHub and neoPlug, timed sockets, lighting "
+         "and curtains, Crestron and Lutron, and TV remote or voice control."),
+        ("Humanoid robotics", "Explore simulated movement, voice interaction and "
+         "music-linked lighting."),
+    )),
+    ("New ideas to explore", (
+        ("Selkirk field dashboard", "Put rainfall, river trends and Bannerfield-to-Selkirk "
+         "bus information in one local view."),
+        ("Offline field notebook", "Save observations, mission notes and favourite "
+         "reports locally for use without a signal."),
+        ("Practice alerts", "Run a clearly marked demo of a flood or earthquake "
+         "notification and show where its sample data came from."),
+        ("Phone performance dashboard", "See which local model is loaded and compare "
+         "startup time, tokens per second and memory use."),
+        ("Space Academy missions", "Add guided challenges such as predicting an ISS pass "
+         "or choosing a circular orbit in ATLAS."),
+    )),
+)
+
+
+def _wrapped_label(text, font_size, color, bold=False, markup=False):
+    label = Label(
+        text=text, font_size=font_size, color=color, bold=bold, markup=markup,
+        size_hint_y=None, halign="left", valign="top",
+    )
+    label.bind(
+        width=lambda widget, width: setattr(widget, "text_size", (width, None)),
+        texture_size=lambda widget, size: setattr(widget, "height", size[1] + dp(4)),
+    )
+    label.text_size = (label.width, None)
+    return label
+
+
+def _make_cryogenics_screen(back_to_roadmap):
+    screen = Screen(name="atlas9_cryogenics")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("ATLAS9 Cryogenics", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Cryogenics is the study and use of very low temperatures. Cooling an "
+        "infrared detector helps reduce heat-related noise so it can pick up fainter signals.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label(
+        "Webb’s Mid-Infrared Instrument (MIRI) uses a cryocooler to stay below 7 K, "
+        "roughly −266 °C. Source: NASA Webb Mission Team.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label("Cooling a fictional instrument", "18sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "Change the target temperature and how much heat leaks in. The cooler "
+        "must remove that incoming heat each hour to hold the instrument at its target.",
+        "16sp", body,
+    ))
+
+    temperature_label = _wrapped_label("", "16sp", body)
+    temperature = Slider(min=4, max=100, value=7, step=1, size_hint_y=None, height=dp(44))
+    heat_label = _wrapped_label("", "16sp", body)
+    heat_load = Slider(min=0, max=1000, value=250, step=25, size_hint_y=None, height=dp(44))
+    result = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (temperature_label, temperature, heat_label, heat_load, result):
+        content.add_widget(widget)
+
+    def update_readout(*_):
+        kelvin = temperature.value
+        milliwatts = heat_load.value
+        joules_per_hour = milliwatts * 3.6
+        temperature_label.text = f"Target temperature: {kelvin:.0f} K ({kelvin - 273.15:.2f} °C)"
+        heat_label.text = f"Incoming heat: {milliwatts:.0f} mW"
+        result.text = f"Heat to remove in one hour: {joules_per_hour:,.0f} J"
+
+    temperature.bind(value=update_readout)
+    heat_load.bind(value=update_readout)
+    update_readout()
+    content.add_widget(_wrapped_label(
+        "This classroom model uses a constant heat load. It calculates heat removal "
+        "only. Real coolers also need electrical power, which depends on the cooler "
+        "and how cold it has to run.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back to Future Developments", size_hint_y=None, height=dp(48))
+    back.bind(on_release=back_to_roadmap)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _make_torpor_screen(back_to_roadmap):
+    screen = Screen(name="atlas9_torpor")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("ATLAS9 Torpor", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "In torpor, an animal’s metabolism slows and its body uses less energy. "
+        "ESA has studied whether a similar state might help on long space missions. "
+        "Long-duration torpor in human passengers is hypothetical.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label("Earth to Jupiter", "18sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "Assume a straight path of 600 million km. The capsule starts at rest, "
+        "accelerates at 1 g to the midpoint, then brakes at 1 g to arrive at rest. "
+        "The model leaves out gravity and planetary motion.",
+        "16sp", body,
+    ))
+
+    light_speed = 299_792_458  # metres per second
+    acceleration = 9.80665  # metres per second squared
+    half_distance = 300_000_000_000  # metres
+    earth_half_seconds = hypot(half_distance / light_speed, sqrt(2 * half_distance / acceleration))
+    capsule_half_seconds = light_speed / acceleration * asinh(acceleration * earth_half_seconds / light_speed)
+    capsule_days = 2 * capsule_half_seconds / 86_400
+    earth_days = 2 * earth_half_seconds / 86_400
+    clock_difference = 2 * (earth_half_seconds - capsule_half_seconds)
+    content.add_widget(_wrapped_label(
+        f"Earth clock: {earth_days:.2f} days\n"
+        f"Capsule clock: {capsule_days:.2f} days\n"
+        f"The capsule clock records {clock_difference:.1f} fewer seconds.",
+        "17sp", accent, bold=True,
+    ))
+
+    content.add_widget(_wrapped_label("Try a torpor scenario", "18sp", accent, bold=True))
+    reduction_label = _wrapped_label("", "16sp", body)
+    reduction = Slider(min=0, max=75, value=50, step=5, size_hint_y=None, height=dp(44))
+    energy = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (reduction_label, reduction, energy):
+        content.add_widget(widget)
+
+    def update_energy(*_):
+        percent = reduction.value
+        awake_equivalent = capsule_days * (1 - percent / 100)
+        reduction_label.text = f"Assumed reduction in energy use: {percent:.0f}%"
+        energy.text = (
+            f"Energy over the trip: equivalent to {awake_equivalent:.2f} "
+            f"days awake (baseline {capsule_days:.2f} days)."
+        )
+
+    reduction.bind(value=update_energy)
+    update_energy()
+    content.add_widget(_wrapped_label(
+        "The slider assumes the same reduction for the whole trip. It changes "
+        "the energy estimate only. The clocks depend on the flight path.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back to Future Developments", size_hint_y=None, height=dp(48))
+    back.bind(on_release=back_to_roadmap)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def make_future_developments_screen(go_back):
+    screen = Screen(name="future_developments")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Future Developments", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Ideas, research and planned upgrades", "15sp", body))
+
+    def back_to_roadmap(*_):
+        screen.manager.current = screen.name
+
+    def open_lesson(lesson, _button):
+        manager = screen.manager
+        if not manager.has_screen(lesson.name):
+            manager.add_widget(lesson)
+        manager.current = lesson.name
+
+    for title, make_screen in (
+        ("Open ATLAS9 Cryogenics", _make_cryogenics_screen),
+        ("Open ATLAS9 Torpor", _make_torpor_screen),
+    ):
+        lesson = make_screen(back_to_roadmap)
+        button = Button(text=title, size_hint_y=None, height=dp(48))
+        button.bind(on_release=partial(open_lesson, lesson))
+        panel.add_widget(button)
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    for heading, ideas in ROADMAP:
+        content.add_widget(_wrapped_label(heading, "18sp", accent, bold=True))
+        for title, description in ideas:
+            item = f"[b]{escape_markup(title)}[/b]\n{escape_markup(description)}"
+            content.add_widget(_wrapped_label(item, "16sp", body, markup=True))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back to dashboard", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
