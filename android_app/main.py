@@ -1,6 +1,7 @@
 import json
 import re
 import ssl
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPConnection, HTTPException
 from math import isfinite, sqrt, tau
@@ -14,6 +15,7 @@ from kivy.clock import Clock
 from kivy.core.window import Window
 from kivy.graphics import Color, Rectangle
 from kivy.metrics import dp
+from kivy.utils import escape_markup
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
@@ -79,6 +81,10 @@ WATCH_LOCATIONS = (
     ("Selkirk", 55.547756, -2.8406708, "Europe/London"),
     ("New York", 40.71, -74.01, "America/New_York"),
     ("Miami", 25.76, -80.19, "America/New_York"),
+    ("São Paulo", -23.55, -46.63, "America/Sao_Paulo"),
+    ("Cape Town", -33.92, 18.42, "Africa/Johannesburg"),
+    ("Tokyo", 35.68, 139.69, "Asia/Tokyo"),
+    ("Sydney", -33.87, 151.21, "Australia/Sydney"),
 )
 
 WEATHER_URL = FORECAST_API + urlencode({
@@ -100,6 +106,9 @@ GLOBAL_WATCH_URL = FORECAST_API + urlencode({
     "timezone": ",".join(zone for _, _, _, zone in WATCH_LOCATIONS),
     "forecast_days": 1,
 })
+
+
+USGS_DAY_URL = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson"
 
 
 POLAR_URL = "https://www.ogimet.com/ultimos_synops.php?estado=Anta&fmt=txt&lang=en"
@@ -195,15 +204,92 @@ def fetch_weather():
     return format_weather(fetch_conditions(WEATHER_URL))
 
 
-def fetch_global_watch():
-    data = fetch_conditions(GLOBAL_WATCH_URL)
+def format_watch_weather(data):
+    if not isinstance(data, list) or len(data) != len(WATCH_LOCATIONS):
+        raise ValueError("Unexpected multi-location forecast response")
     sections = []
-    for (name, _, _, _), report in zip(WATCH_LOCATIONS, data, strict=True):
-        local_time, conditions = format_current(report["current"])
-        sections.append(f"[b]{name}[/b] · {local_time} local time\n{conditions}")
-
+    for (name, _, _, _), report in zip(WATCH_LOCATIONS, data):
+        try:
+            local_time, conditions = format_current(report["current"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            sections.append(f"[b]{name}[/b] · Weather unavailable")
+        else:
+            sections.append(f"[b]{name}[/b] · {local_time} local time\n{conditions}")
     return "\n\n".join(sections)
 
+
+def format_watch_earthquakes(data, now):
+    if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
+        raise ValueError("Unexpected earthquake feed")
+    features = data.get("features")
+    if not isinstance(features, list):
+        raise ValueError("Earthquake feed has no event list")
+
+    events = {}
+    for feature in features:
+        if not isinstance(feature, dict):
+            continue
+        props = feature.get("properties")
+        if not isinstance(props, dict):
+            continue
+        if props.get("type", "earthquake") != "earthquake":
+            continue
+        magnitude = props.get("mag")
+        when_ms = props.get("time")
+        if not isinstance(magnitude, (int, float)) or not 4.5 <= magnitude <= 12:
+            continue
+        if not isinstance(when_ms, int) or isinstance(when_ms, bool):
+            continue
+        try:
+            when = datetime.fromtimestamp(when_ms / 1000, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            continue
+        if not now - timedelta(hours=24) <= when <= now:
+            continue
+
+        location = props.get("place")
+        location = " ".join(location.split())[:180] if isinstance(location, str) else ""
+        location = location or "Location not supplied"
+        event_id = feature.get("id")
+        key = event_id if isinstance(event_id, str) and event_id else (when, location, magnitude)
+        events[key] = (when, magnitude, location)
+
+    if not events:
+        return ("No qualifying earthquake entries could be displayed."
+                if features else "No magnitude 4.5+ events reported in this feed for the past day.")
+
+    latest = sorted(events.values(), key=lambda event: event[0], reverse=True)
+    rows = [f"Showing {min(len(latest), 8)} of {len(latest)} reported events, newest first."]
+    for when, magnitude, location in latest[:8]:
+        date_label = when.strftime("%d %b %H:%M UTC")
+        rows.append(f"[b]M {magnitude:.1f}[/b] · {escape_markup(location)}\n{date_label}")
+    return "\n\n".join(rows)
+
+
+def fetch_global_watch():
+    sources = (
+        ("World earthquakes · past 24 h (USGS)",
+         lambda: format_watch_earthquakes(fetch_conditions(USGS_DAY_URL), datetime.now(timezone.utc)),
+         "Earthquake feed unavailable. Tap Refresh to retry."),
+        ("Weather snapshots · selected cities (Open-Meteo)",
+         lambda: format_watch_weather(fetch_conditions(GLOBAL_WATCH_URL)),
+         "Weather feed unavailable. Tap Refresh to retry."),
+        ("Antarctica · station reports (Ogimet)",
+         fetch_polar_monitor,
+         "Antarctic feed unavailable. Tap Refresh to retry."),
+    )
+    report = []
+    with ThreadPoolExecutor(max_workers=len(sources)) as pool:
+        pending = [pool.submit(fetch) for _, fetch, _ in sources]
+        for (heading, _, unavailable), result in zip(sources, pending):
+            try:
+                body = result.result()
+            except (OSError, HTTPException, ValueError, KeyError, TypeError, OverflowError):
+                body = unavailable
+            report.append(f"[b]{heading}[/b]\n{body}")
+
+    checked_at = datetime.now(timezone.utc).strftime("%d %b %Y · %H:%M UTC")
+    return f"Checked {checked_at}\n\n" + "\n\n".join(report)
 
 def format_current(current):
     local_time = datetime.fromisoformat(current["time"]).strftime("%H:%M")
@@ -478,6 +564,7 @@ class AssistantScreen(Screen):
         self.show_chat(status)
 
 
+from future_developments import make_future_developments_screen
 from nuclear_fission import make_fission_screen
 
 
@@ -517,12 +604,13 @@ class StarcoreAndroid(App):
             ("ATLAS", "ATLAS Aerospace selected"),
             ("NUCLEAR FISSION", "Nuclear Fission selected"),
             ("POLAR MONITOR", "Polar monitoring selected"),
+            ("FUTURE\nDEVELOPMENTS", "Future Developments selected"),
             ("TEST STARCORE", "STARCORE interface is working!"),
         ]
 
         for name, message in buttons:
             button = Button(
-                text=name, font_size=16, bold=True,
+                text=name, font_size=16, bold=True, halign="center",
                 background_normal="", background_color=(0, 0.45, 0.65, 1),
                 color=(1, 1, 1, 1), size_hint_y=None, height=110,
             )
@@ -572,6 +660,8 @@ class StarcoreAndroid(App):
             fetch_report=fetch_global_watch,
             failure_message="Couldn’t load Global Watch. Check your connection and tap Retry.",
             go_back=self.show_dashboard,
+            source="On-demand data · not an emergency alert service",
+            loading="Checking Global Watch…",
         ))
         screens.add_widget(ConditionsScreen(
             name="polar_monitor",
@@ -584,6 +674,7 @@ class StarcoreAndroid(App):
         ))
         screens.add_widget(AtlasScreen(go_back=self.show_dashboard))
         screens.add_widget(make_fission_screen(go_back=self.show_dashboard))
+        screens.add_widget(make_future_developments_screen(go_back=self.show_dashboard))
         return screens
 
     def update_background(self, instance, value):
@@ -599,6 +690,7 @@ class StarcoreAndroid(App):
             "POLAR MONITOR": "polar_monitor",
             "ATLAS": "atlas",
             "NUCLEAR FISSION": "nuclear_fission",
+            "FUTURE\nDEVELOPMENTS": "future_developments",
         }
         if title in screens:
             self.root.current = screens[title]
