@@ -1,4 +1,7 @@
-"""Offline roadmap for the STARCORE Android app."""
+"""Offline roadmap and ATLAS9 lessons for the STARCORE Android app."""
+
+from functools import partial
+from math import asinh, hypot, sqrt
 
 from kivy.metrics import dp
 from kivy.uix.boxlayout import BoxLayout
@@ -6,6 +9,8 @@ from kivy.uix.button import Button
 from kivy.uix.label import Label
 from kivy.uix.screenmanager import Screen
 from kivy.uix.scrollview import ScrollView
+from kivy.uix.slider import Slider
+from kivy.uix.spinner import Spinner
 from kivy.utils import escape_markup
 
 
@@ -41,8 +46,12 @@ ROADMAP = (
          "observatory, ISS and Artemis activities, an AI guide and optional VR."),
         ("AZALEA and Space Intelligence", "Explore public Earth-observation and space-weather "
          "data, ISS and Starlink passes, and satellite orbits."),
-        ("ATLAS9 Cryogenics", "Learn how spacecraft and scientific instruments operate "
-         "at very low temperatures."),
+        ("ATLAS9 Cryogenics", "Open the lesson above to explore how spacecraft "
+         "and scientific instruments operate at very low temperatures."),
+        ("ATLAS9 Torpor", "Compare two clocks on a Jupiter mission and explore "
+         "what a hypothetical reduction in a passenger’s energy use could mean."),
+        ("ATLAS9 Capsule", "Compare supplies saved with the extra equipment, "
+         "electricity and crew time a torpor pod would use."),
         ("ATLAS learning missions", "Expand the orbit calculator into lessons on "
          "satellites, lunar missions and asteroid observation."),
         ("Antimatter and particle physics", "Create educational lessons on CERN, "
@@ -99,6 +108,230 @@ def _wrapped_label(text, font_size, color, bold=False, markup=False):
     return label
 
 
+def _make_cryogenics_screen(back_to_roadmap):
+    screen = Screen(name="atlas9_cryogenics")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("ATLAS9 Cryogenics", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Cryogenics is the study and use of very low temperatures. Cooling an "
+        "infrared detector helps reduce heat-related noise so it can pick up fainter signals.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label(
+        "Webb’s Mid-Infrared Instrument (MIRI) uses a cryocooler to stay below 7 K, "
+        "roughly −266 °C. Source: NASA Webb Mission Team.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label("Cooling a fictional instrument", "18sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "Change the target temperature and how much heat leaks in. The cooler "
+        "must remove that incoming heat each hour to hold the instrument at its target.",
+        "16sp", body,
+    ))
+
+    temperature_label = _wrapped_label("", "16sp", body)
+    temperature = Slider(min=4, max=100, value=7, step=1, size_hint_y=None, height=dp(44))
+    heat_label = _wrapped_label("", "16sp", body)
+    heat_load = Slider(min=0, max=1000, value=250, step=25, size_hint_y=None, height=dp(44))
+    result = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (temperature_label, temperature, heat_label, heat_load, result):
+        content.add_widget(widget)
+
+    def update_readout(*_):
+        kelvin = temperature.value
+        milliwatts = heat_load.value
+        joules_per_hour = milliwatts * 3.6
+        temperature_label.text = f"Target temperature: {kelvin:.0f} K ({kelvin - 273.15:.2f} °C)"
+        heat_label.text = f"Incoming heat: {milliwatts:.0f} mW"
+        result.text = f"Heat to remove in one hour: {joules_per_hour:,.0f} J"
+
+    temperature.bind(value=update_readout)
+    heat_load.bind(value=update_readout)
+    update_readout()
+    content.add_widget(_wrapped_label(
+        "This classroom model uses a constant heat load. It calculates heat removal "
+        "only. Real coolers also need electrical power, which depends on the cooler "
+        "and how cold it has to run.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back to Future Developments", size_hint_y=None, height=dp(48))
+    back.bind(on_release=back_to_roadmap)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _jupiter_times():
+    """Return Earth-frame and capsule seconds for the idealised 1 g flight."""
+    light_speed = 299_792_458  # metres per second
+    acceleration = 9.80665  # metres per second squared
+    half_distance = 300_000_000_000  # metres
+    earth_half_seconds = hypot(half_distance / light_speed, sqrt(2 * half_distance / acceleration))
+    capsule_half_seconds = light_speed / acceleration * asinh(acceleration * earth_half_seconds / light_speed)
+    return 2 * earth_half_seconds, 2 * capsule_half_seconds
+
+
+def _make_torpor_screen(back_to_roadmap):
+    screen = Screen(name="atlas9_torpor")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("ATLAS9 Torpor", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "In torpor, an animal’s metabolism slows and its body uses less energy. "
+        "ESA has studied whether a similar state might help on long space missions. "
+        "Long-duration torpor in human passengers is hypothetical.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label("Earth to Jupiter", "18sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "Assume a straight path of 600 million km. The capsule starts at rest, "
+        "accelerates at 1 g to the midpoint, then brakes at 1 g to arrive at rest. "
+        "The model leaves out gravity and planetary motion.",
+        "16sp", body,
+    ))
+
+    earth_seconds, capsule_seconds = _jupiter_times()
+    capsule_days = capsule_seconds / 86_400
+    earth_days = earth_seconds / 86_400
+    clock_difference = earth_seconds - capsule_seconds
+    content.add_widget(_wrapped_label(
+        f"Earth clock: {earth_days:.2f} days\n"
+        f"Capsule clock: {capsule_days:.2f} days\n"
+        f"The capsule clock records {clock_difference:.1f} fewer seconds.",
+        "17sp", accent, bold=True,
+    ))
+
+    content.add_widget(_wrapped_label("Try a torpor scenario", "18sp", accent, bold=True))
+    reduction_label = _wrapped_label("", "16sp", body)
+    reduction = Slider(min=0, max=75, value=50, step=5, size_hint_y=None, height=dp(44))
+    energy = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (reduction_label, reduction, energy):
+        content.add_widget(widget)
+
+    def update_energy(*_):
+        percent = reduction.value
+        awake_equivalent = capsule_days * (1 - percent / 100)
+        reduction_label.text = f"Assumed reduction in energy use: {percent:.0f}%"
+        energy.text = (
+            f"Energy over the trip: equivalent to {awake_equivalent:.2f} "
+            f"days awake (baseline {capsule_days:.2f} days)."
+        )
+
+    reduction.bind(value=update_energy)
+    update_energy()
+    content.add_widget(_wrapped_label(
+        "The slider assumes the same reduction for the whole trip. It changes "
+        "the energy estimate only. The clocks depend on the flight path.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back to Future Developments", size_hint_y=None, height=dp(48))
+    back.bind(on_release=back_to_roadmap)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _make_capsule_screen(back_to_roadmap):
+    screen = Screen(name="atlas9_capsule")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("ATLAS9 Capsule", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Model one passenger in a torpor pod and an awake crew member who checks it. "
+        "The pod concept includes monitoring for breathing, heart rate and temperature.",
+        "16sp", body,
+    ))
+    _, jupiter_seconds = _jupiter_times()
+    scenarios = {
+        "Jupiter at 1 g (5.73 days)": jupiter_seconds / 86_400,
+        "Long cruise (180 days)": 180,
+    }
+    content.add_widget(_wrapped_label("Trip duration", "16sp", body, bold=True))
+    scenario = Spinner(
+        text=next(iter(scenarios)), values=tuple(scenarios), size_hint_y=None, height=dp(46),
+    )
+    content.add_widget(scenario)
+
+    controls = (
+        ("Supplies used less", "%", 75, 50, 5),
+        ("Extra pod equipment", "kg", 150, 20, 1),
+        ("Extra electrical power", "W", 500, 150, 10),
+        ("Extra crew checks per day", "min", 120, 30, 5),
+    )
+    sliders = []
+    for title, unit, maximum, default, step in controls:
+        label = _wrapped_label("", "16sp", body)
+        slider = Slider(min=0, max=maximum, value=default, step=step,
+                        size_hint_y=None, height=dp(44))
+        sliders.append((title, unit, label, slider))
+        content.add_widget(label)
+        content.add_widget(slider)
+
+    content.add_widget(_wrapped_label("Mission totals", "18sp", accent, bold=True))
+    result = _wrapped_label("", "16sp", body)
+    content.add_widget(result)
+    content.add_widget(_wrapped_label(
+        "This fictional budget assumes 1 kg of adjustable supplies per awake day. "
+        "The mass change compares those supplies and the added pod equipment. "
+        "Electricity and crew time are shown separately. The model excludes extra "
+        "power-system mass, shielding and shared life support.",
+        "15sp", body,
+    ))
+
+    def update_budget(*_):
+        for title, unit, label, slider in sliders:
+            label.text = f"{title}: {slider.value:.0f}{' ' if unit != '%' else ''}{unit}"
+        reduction, equipment_kg, power_w, crew_minutes_per_day = (
+            slider.value for _, _, _, slider in sliders
+        )
+        days = scenarios[scenario.text]
+        saved_kg = days * reduction / 100  # baseline of 1 kg per day
+        mass_change = equipment_kg - saved_kg
+        power_kwh = power_w * 24 * days / 1000
+        crew_hours = crew_minutes_per_day * days / 60
+        result.text = (
+            f"Supplies saved: {saved_kg:,.2f} kg\n"
+            f"Net mass change: {mass_change:+,.2f} kg\n"
+            f"Extra electricity: {power_kwh:,.2f} kWh\n"
+            f"Extra crew time: {crew_hours:,.2f} hours"
+        )
+
+    scenario.bind(text=update_budget)
+    for _, _, _, slider in sliders:
+        slider.bind(value=update_budget)
+    update_budget()
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back to Future Developments", size_hint_y=None, height=dp(48))
+    back.bind(on_release=back_to_roadmap)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 def make_future_developments_screen(go_back):
     screen = Screen(name="future_developments")
     panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
@@ -106,6 +339,25 @@ def make_future_developments_screen(go_back):
     body = (0.89, 0.92, 0.96, 1)
     panel.add_widget(_wrapped_label("Future Developments", "22sp", accent, bold=True))
     panel.add_widget(_wrapped_label("Ideas, research and planned upgrades", "15sp", body))
+
+    def back_to_roadmap(*_):
+        screen.manager.current = screen.name
+
+    def open_lesson(lesson, _button):
+        manager = screen.manager
+        if not manager.has_screen(lesson.name):
+            manager.add_widget(lesson)
+        manager.current = lesson.name
+
+    for title, make_screen in (
+        ("Open ATLAS9 Cryogenics", _make_cryogenics_screen),
+        ("Open ATLAS9 Torpor", _make_torpor_screen),
+        ("Open ATLAS9 Capsule", _make_capsule_screen),
+    ):
+        lesson = make_screen(back_to_roadmap)
+        button = Button(text=title, size_hint_y=None, height=dp(48))
+        button.bind(on_release=partial(open_lesson, lesson))
+        panel.add_widget(button)
 
     scroll = ScrollView(do_scroll_x=False)
     content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
