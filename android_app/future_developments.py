@@ -18,8 +18,8 @@ ROADMAP = (
     ("Android and offline AI", (
         ("Local Qwen assistant", "Simpler Termux and llama.cpp setup, model health checks, "
          "and controls for reply length and speed on Android."),
-        ("Mini Stargate", "Bring the Brain, Stargate Core, Memory, Vision, Voice, "
-         "Command Centre and Space Lab together in the Android app."),
+        ("Mini Stargate", "Run an offline mission from the Command Centre. "
+         "Choose a destination, set a power budget and review the mission log."),
         ("NVIDIA and quantum computing", "Explore CUDA and Jetson where separate hardware "
          "is available, Android acceleration on the phone, and quantum computing demos."),
         ("ULTRON series", "Continue the naming sequence from ULTRON5. Later ideas cover "
@@ -423,6 +423,84 @@ def _make_neuralink_screen(back_to_roadmap):
     return screen
 
 
+def _make_stargate_screen(back_to_roadmap):
+    screen = Screen(name="mini_stargate")
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    panel.add_widget(_wrapped_label("Mini Stargate", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Command Centre · Offline simulation\n"
+        "Set a virtual power budget. Each route costs a different number of training points.",
+        "16sp", body,
+    ))
+
+    missions = {
+        "Earth orbit": (25, "Survey cloud cover for Space Lab."),
+        "Lunar orbit": (55, "Survey possible landing sites for Space Lab."),
+        "Mars orbit": (80, "Survey the surface for Space Lab."),
+    }
+    content.add_widget(_wrapped_label("Destination", "16sp", body, bold=True))
+    destination = Spinner(
+        text="Earth orbit", values=tuple(missions), size_hint_y=None, height=dp(46),
+    )
+    content.add_widget(destination)
+    power_label = _wrapped_label("", "16sp", body)
+    power = Slider(min=0, max=100, value=60, step=5, size_hint_y=None, height=dp(44))
+    route = _wrapped_label("", "16sp", body)
+    for widget in (power_label, power, route):
+        content.add_widget(widget)
+
+    run = Button(text="Run mission", size_hint_y=None, height=dp(48))
+    content.add_widget(run)
+    status = _wrapped_label("Ready for a training run.", "17sp", accent, bold=True)
+    content.add_widget(status)
+    content.add_widget(_wrapped_label("Mission log · This session", "18sp", accent, bold=True))
+    log = _wrapped_label("No missions run yet.", "16sp", body)
+    content.add_widget(log)
+    entries = []
+
+    def update_route(*_):
+        required, objective = missions[destination.text]
+        power_label.text = f"Power budget: {power.value:.0f} points"
+        route.text = f"Route cost: {required} points\n{objective}"
+
+    def run_mission(_button):
+        target = destination.text
+        required, _ = missions[target]
+        balance = int(power.value) - required
+        if balance < 0:
+            message = f"Mission held. Add {-balance} power points to reach {target}."
+            entry = f"{target} · Held"
+        else:
+            message = (
+                f"Mission complete. Arrived in {target.lower()} with {balance} "
+                "power points spare. Space Lab received the survey."
+            )
+            entry = f"{target} · Complete · {balance} points spare"
+        status.text = message
+        entries.insert(0, entry)
+        del entries[3:]
+        log.text = "\n".join(entries)
+
+    destination.bind(text=update_route)
+    power.bind(value=update_route)
+    run.bind(on_release=run_mission)
+    update_route()
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back to Future Developments", size_hint_y=None, height=dp(48))
+    back.bind(on_release=back_to_roadmap)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 def make_future_developments_screen(go_back):
     screen = Screen(name="future_developments")
     panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
@@ -441,6 +519,7 @@ def make_future_developments_screen(go_back):
         manager.current = lesson.name
 
     for title, make_screen in (
+        ("Open Mini Stargate", _make_stargate_screen),
         ("Open Neuralink Simulator", _make_neuralink_screen),
         ("Open ATLAS9 Cryogenics", _make_cryogenics_screen),
         ("Open ATLAS9 Torpor", _make_torpor_screen),
