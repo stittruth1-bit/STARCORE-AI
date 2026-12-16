@@ -1,18 +1,580 @@
+import json
+import re
+import ssl
+from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
+from http.client import HTTPConnection, HTTPException
+from math import isfinite, sqrt, tau
+from threading import Thread
+from urllib.parse import urlencode
+from urllib.request import urlopen
+
+import certifi
 from kivy.app import App
+from kivy.clock import Clock
+from kivy.core.window import Window
 from kivy.graphics import Color, Rectangle
 from kivy.metrics import dp
+from kivy.utils import escape_markup
 from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.button import Button
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.label import Label
 from kivy.uix.screenmanager import Screen, ScreenManager
 from kivy.uix.scrollview import ScrollView
+from kivy.uix.textinput import TextInput
+
+
+AI_SYSTEM_PROMPT = (
+    "You are STARCORE's offline assistant. Give clear, concise answers in plain text. "
+    "You can answer general questions and explain topics. You have no access to "
+    "live data, the phone's files, or STARCORE's other screens. Say when you are unsure."
+)
+
+
+def ask_local_ai(history, question):
+    messages = [{"role": "system", "content": AI_SYSTEM_PROMPT}]
+    for previous_question, previous_answer in history:
+        messages.extend((
+            {"role": "user", "content": previous_question},
+            {"role": "assistant", "content": previous_answer},
+        ))
+    messages.append({"role": "user", "content": question})
+    payload = {
+        "messages": messages,
+        "max_tokens": 384,
+        "stream": False,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    # Connect directly to the phone's loopback address, without proxies or redirects.
+    connection = HTTPConnection("127.0.0.1", 8080, timeout=120)
+    try:
+        connection.request(
+            "POST", "/v1/chat/completions",
+            body=json.dumps(payload).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+        )
+        with connection.getresponse() as response:
+            if response.status == 503:
+                raise ValueError("The model is still loading or busy. Wait a moment, then tap Send again.")
+            if response.status != 200:
+                raise ValueError(f"The local server returned HTTP {response.status}. Check Termux, then retry.")
+            try:
+                answer = json.loads(response.read())["choices"][0]["message"]["content"]
+            except (ValueError, KeyError, IndexError, TypeError) as error:
+                raise ValueError("The local server sent an unreadable reply. Try again.") from error
+    finally:
+        connection.close()
+
+    if not isinstance(answer, str) or not answer.strip():
+        raise ValueError("The model sent an empty reply. Try a shorter question.")
+    return answer.strip()
+
+
+FORECAST_API = "https://api.open-meteo.com/v1/forecast?"
+CURRENT_FIELDS = {
+    "current": "temperature_2m,weather_code,wind_speed_10m",
+    "temperature_unit": "celsius",
+    "wind_speed_unit": "mph",
+}
+WATCH_LOCATIONS = (
+    ("Selkirk", 55.547756, -2.8406708, "Europe/London"),
+    ("New York", 40.71, -74.01, "America/New_York"),
+    ("Miami", 25.76, -80.19, "America/New_York"),
+    ("São Paulo", -23.55, -46.63, "America/Sao_Paulo"),
+    ("Cape Town", -33.92, 18.42, "Africa/Johannesburg"),
+    ("Tokyo", 35.68, 139.69, "Asia/Tokyo"),
+    ("Sydney", -33.87, 151.21, "Australia/Sydney"),
+)
+
+WEATHER_URL = FORECAST_API + urlencode({
+    **CURRENT_FIELDS,
+    "latitude": WATCH_LOCATIONS[0][1],
+    "longitude": WATCH_LOCATIONS[0][2],
+    "daily": (
+        "weather_code,temperature_2m_min,temperature_2m_max,"
+        "precipitation_probability_max"
+    ),
+    "timezone": WATCH_LOCATIONS[0][3],
+    "forecast_days": 3,
+})
+
+GLOBAL_WATCH_URL = FORECAST_API + urlencode({
+    **CURRENT_FIELDS,
+    "latitude": ",".join(str(lat) for _, lat, _, _ in WATCH_LOCATIONS),
+    "longitude": ",".join(str(lon) for _, _, lon, _ in WATCH_LOCATIONS),
+    "timezone": ",".join(zone for _, _, _, zone in WATCH_LOCATIONS),
+    "forecast_days": 1,
+})
+
+
+USGS_DAY_URL = "https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson"
+
+
+POLAR_URL = "https://www.ogimet.com/ultimos_synops.php?estado=Anta&fmt=txt&lang=en"
+POLAR_STATIONS = (
+    ("89664", "McMurdo"),
+    ("89009", "Amundsen–Scott South Pole"),
+    ("89606", "Vostok"),
+)
+SYNOP_REPORT = re.compile(
+    r"^[ \t]*(\d{12})[ \t]+\S+[ \t]+(\d{5})[ \t]+AAXX[ \t]+"
+    r"[0-9/]{5}[ \t]+\2[ \t]+([^\r\n]+"
+    r"(?:\r?\n[ \t]+(?!\d{12}\b)[\d/][\d/ \t=]*)*)",
+    re.MULTILINE,
+)
+
+WEATHER_CODES = {
+    0: "Clear", 1: "Mainly clear", 2: "Partly cloudy", 3: "Overcast",
+    45: "Fog", 48: "Freezing fog",
+    51: "Light drizzle", 53: "Drizzle", 55: "Heavy drizzle",
+    56: "Light freezing drizzle", 57: "Heavy freezing drizzle",
+    61: "Light rain", 63: "Rain", 65: "Heavy rain",
+    66: "Light freezing rain", 67: "Heavy freezing rain",
+    71: "Light snow", 73: "Snow", 75: "Heavy snow", 77: "Snow grains",
+    80: "Light rain showers", 81: "Rain showers", 82: "Heavy rain showers",
+    85: "Light snow showers", 86: "Heavy snow showers",
+    95: "Thunderstorm", 96: "Thunderstorm with hail",
+    99: "Thunderstorm with heavy hail",
+}
+
+
+def fetch_source(url):
+    context = ssl.create_default_context()
+    context.load_verify_locations(cafile=certifi.where())
+    with urlopen(url, timeout=10, context=context) as response:
+        return response.read()
+
+
+def fetch_conditions(url):
+    return json.loads(fetch_source(url))
+
+
+def fetch_polar_monitor():
+    bulletin = fetch_source(POLAR_URL).decode("utf-8", errors="replace")
+    return format_polar_report(bulletin, datetime.now(timezone.utc))
+
+
+def format_polar_report(bulletin, now):
+    if "latest synop reports from antarctica" not in bulletin.lower():
+        raise ValueError("Unexpected Antarctic SYNOP feed")
+
+    station_ids = dict(POLAR_STATIONS)
+    readings = {}
+    for timestamp, station_id, message in SYNOP_REPORT.findall(bulletin):
+        if station_id not in station_ids:
+            continue
+        observed_at = datetime.strptime(timestamp, "%Y%m%d%H%M").replace(tzinfo=timezone.utc)
+        if observed_at > now + timedelta(minutes=5):
+            continue
+        groups = message.split("=", 1)[0].split()
+        # Section 1 places air temperature after visibility and wind, with
+        # an extra wind group when the two-digit wind speed overflows.
+        temperature_index = 2
+        if len(groups) > 2 and groups[1].endswith("99") and re.fullmatch(r"00\d{3}", groups[2]):
+            temperature_index = 3
+        temperature = None
+        if len(groups) > temperature_index and re.fullmatch(r"1[01]\d{3}", groups[temperature_index]):
+            group = groups[temperature_index]
+            temperature = int(group[2:]) / 10
+            if group[1] == "1":
+                temperature = -temperature
+        if station_id not in readings or observed_at > readings[station_id][0]:
+            readings[station_id] = observed_at, temperature
+
+    sections = []
+    for station_id, name in POLAR_STATIONS:
+        if station_id not in readings:
+            sections.append(f"[b]{name}[/b]\nNo recent station report in the feed.")
+            continue
+
+        observed_at, temperature = readings[station_id]
+        observed = observed_at.strftime("%d %b %Y · %H:%M UTC")
+        air_temperature = (
+            "Air temperature unavailable" if temperature is None
+            else f"{temperature:.1f} °C"
+        )
+        age_note = " · older than 24 hours" if now - observed_at > timedelta(hours=24) else ""
+        sections.append(f"[b]{name}[/b]\n{air_temperature}\n{observed}{age_note}")
+
+    return "\n\n".join(sections)
+
+
+def fetch_weather():
+    return format_weather(fetch_conditions(WEATHER_URL))
+
+
+def format_watch_weather(data):
+    if not isinstance(data, list) or len(data) != len(WATCH_LOCATIONS):
+        raise ValueError("Unexpected multi-location forecast response")
+    sections = []
+    for (name, _, _, _), report in zip(WATCH_LOCATIONS, data):
+        try:
+            local_time, conditions = format_current(report["current"])
+        except (KeyError, TypeError, ValueError, OverflowError):
+            sections.append(f"[b]{name}[/b] · Weather unavailable")
+        else:
+            sections.append(f"[b]{name}[/b] · {local_time} local time\n{conditions}")
+    return "\n\n".join(sections)
+
+
+def format_watch_earthquakes(data, now):
+    if not isinstance(data, dict) or data.get("type") != "FeatureCollection":
+        raise ValueError("Unexpected earthquake feed")
+    features = data.get("features")
+    if not isinstance(features, list):
+        raise ValueError("Earthquake feed has no event list")
+
+    events = {}
+    for feature in features:
+        if not isinstance(feature, dict):
+            continue
+        props = feature.get("properties")
+        if not isinstance(props, dict):
+            continue
+        if props.get("type", "earthquake") != "earthquake":
+            continue
+        magnitude = props.get("mag")
+        when_ms = props.get("time")
+        if not isinstance(magnitude, (int, float)) or not 4.5 <= magnitude <= 12:
+            continue
+        if not isinstance(when_ms, int) or isinstance(when_ms, bool):
+            continue
+        try:
+            when = datetime.fromtimestamp(when_ms / 1000, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            continue
+        if not now - timedelta(hours=24) <= when <= now:
+            continue
+
+        location = props.get("place")
+        location = " ".join(location.split())[:180] if isinstance(location, str) else ""
+        location = location or "Location not supplied"
+        event_id = feature.get("id")
+        key = event_id if isinstance(event_id, str) and event_id else (when, location, magnitude)
+        events[key] = (when, magnitude, location)
+
+    if not events:
+        return ("No qualifying earthquake entries could be displayed."
+                if features else "No magnitude 4.5+ events reported in this feed for the past day.")
+
+    latest = sorted(events.values(), key=lambda event: event[0], reverse=True)
+    rows = [f"Showing {min(len(latest), 8)} of {len(latest)} reported events, newest first."]
+    for when, magnitude, location in latest[:8]:
+        date_label = when.strftime("%d %b %H:%M UTC")
+        rows.append(f"[b]M {magnitude:.1f}[/b] · {escape_markup(location)}\n{date_label}")
+    return "\n\n".join(rows)
+
+
+def fetch_global_watch():
+    sources = (
+        ("World earthquakes · past 24 h (USGS)",
+         lambda: format_watch_earthquakes(fetch_conditions(USGS_DAY_URL), datetime.now(timezone.utc)),
+         "Earthquake feed unavailable. Tap Refresh to retry."),
+        ("Weather snapshots · selected cities (Open-Meteo)",
+         lambda: format_watch_weather(fetch_conditions(GLOBAL_WATCH_URL)),
+         "Weather feed unavailable. Tap Refresh to retry."),
+        ("Antarctica · station reports (Ogimet)",
+         fetch_polar_monitor,
+         "Antarctic feed unavailable. Tap Refresh to retry."),
+    )
+    report = []
+    with ThreadPoolExecutor(max_workers=len(sources)) as pool:
+        pending = [pool.submit(fetch) for _, fetch, _ in sources]
+        for (heading, _, unavailable), result in zip(sources, pending):
+            try:
+                body = result.result()
+            except (OSError, HTTPException, ValueError, KeyError, TypeError, OverflowError):
+                body = unavailable
+            report.append(f"[b]{heading}[/b]\n{body}")
+
+    checked_at = datetime.now(timezone.utc).strftime("%d %b %Y · %H:%M UTC")
+    return f"Checked {checked_at}\n\n" + "\n\n".join(report)
+
+def format_current(current):
+    local_time = datetime.fromisoformat(current["time"]).strftime("%H:%M")
+    condition = WEATHER_CODES.get(current["weather_code"], "Conditions unavailable")
+    temperature = weather_value(current["temperature_2m"], "°C")
+    wind = weather_value(current["wind_speed_10m"], " mph")
+    return local_time, f"{condition} · {temperature}\nWind {wind}"
+
+
+def format_weather(data):
+    daily = data["daily"]
+    local_time, conditions = format_current(data["current"])
+    sections = [f"[b]Current conditions · {local_time} local time[/b]\n{conditions}"]
+
+    if not daily["time"]:
+        raise ValueError("Missing daily forecast")
+
+    for day, code, low, high, precipitation in zip(
+        daily["time"], daily["weather_code"], daily["temperature_2m_min"],
+        daily["temperature_2m_max"], daily["precipitation_probability_max"],
+        strict=True,
+    ):
+        day_label = date.fromisoformat(day).strftime("%a %d %b")
+        condition = WEATHER_CODES.get(code, "Conditions unavailable")
+        sections.append(
+            f"[b]{day_label}[/b] · {condition}\n"
+            f"Low {weather_value(low, '°C')} · High {weather_value(high, '°C')}\n"
+            f"Peak chance of precipitation {weather_value(precipitation, '%')}"
+        )
+
+    return "\n\n".join(sections)
+
+
+def weather_value(value, unit):
+    return "Unavailable" if value is None else f"{value:.0f}{unit}"
+
+
+def run_atlas_report(altitude_km, run_number):
+    # NASA Earth Fact Sheet, with distances in km and time in seconds.
+    orbit_radius_km = 6371.0 + altitude_km
+    speed_km_s = sqrt(398600.0 / orbit_radius_km)
+    period_min = tau * orbit_radius_km / speed_km_s / 60
+    checked_at = datetime.now(timezone.utc).strftime("%d %b %Y · %H:%M:%S UTC")
+    return (
+        "[b]Circular Earth orbit[/b]\n"
+        f"Altitude  {altitude_km:,.2f} km\n"
+        f"Orbital speed  {speed_km_s:.3f} km/s\n"
+        f"Time per orbit  {period_min:,.2f} min\n\n"
+        "Ideal circular orbit around a spherical Earth. Air resistance is ignored.\n\n"
+        f"Run {run_number} completed · {checked_at}"
+    )
+
+
+class ConditionsScreen(Screen):
+
+    def __init__(self, name, heading, fetch_report, failure_message, go_back,
+                 source="Forecast data by Open-Meteo (open-meteo.com)",
+                 loading="Loading weather data…", action_label="Refresh",
+                 back_label="Back to dashboard"):
+        super().__init__(name=name)
+        self.fetch_report = fetch_report
+        self.failure_message = failure_message
+        self.loading = loading
+        self.action_label = action_label
+        panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+        panel.add_widget(Label(
+            text=heading, font_size="22sp", bold=True,
+            color=(0, 0.875, 1, 1), size_hint_y=None, height=dp(48),
+        ))
+
+        self.report = Label(
+            text="", markup=True, font_size="17sp",
+            halign="left", valign="top", size_hint_y=None,
+        )
+        self.report.bind(
+            width=lambda label, width: setattr(label, "text_size", (width, None)),
+            texture_size=lambda label, size: setattr(label, "height", size[1]),
+        )
+        self.scroll = ScrollView(do_scroll_x=False)
+        self.scroll.add_widget(self.report)
+        panel.add_widget(self.scroll)
+
+        panel.add_widget(Label(
+            text=source,
+            font_size="13sp", size_hint_y=None, height=dp(24),
+        ))
+        self.action = Button(text=action_label, size_hint_y=None, height=dp(48))
+        self.action.bind(on_release=self.refresh)
+        panel.add_widget(self.action)
+
+        back = Button(text=back_label, size_hint_y=None, height=dp(48))
+        back.bind(on_release=go_back)
+        panel.add_widget(back)
+        self.add_widget(panel)
+
+    def on_pre_enter(self, *_):
+        self.refresh()
+
+    def refresh(self, *_):
+        if self.action.disabled:
+            return
+        self.report.text = self.loading
+        self.scroll.scroll_y = 1
+        self.action.disabled = True
+        Thread(target=self.request_report, daemon=True).start()
+
+    def request_report(self):
+        try:
+            report = self.fetch_report()
+            action = self.action_label
+        except (OSError, HTTPException, ValueError, KeyError, TypeError):
+            report = self.failure_message
+            action = "Retry"
+        Clock.schedule_once(lambda _: self.show_result(report, action))
+
+    def show_result(self, report, action):
+        self.report.text = report
+        self.scroll.scroll_y = 1
+        self.action.text = action
+        self.action.disabled = False
+
+
+class AtlasScreen(ConditionsScreen):
+
+    def __init__(self, go_back):
+        super().__init__(
+            name="atlas",
+            heading="ATLAS AEROSPACE",
+            fetch_report=None,
+            failure_message="",
+            go_back=go_back,
+            source="Offline educational estimate",
+            action_label="Run Atlas",
+            back_label="Back",
+        )
+        self.run_count = 0
+        controls = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(48))
+        controls.add_widget(Label(text="Altitude (km)", font_size="16sp"))
+        self.altitude = TextInput(
+            text="400", multiline=False, input_type="number", font_size="18sp",
+        )
+        self.altitude.bind(on_text_validate=self.refresh)
+        controls.add_widget(self.altitude)
+        panel = self.scroll.parent
+        panel.add_widget(controls, index=panel.children.index(self.scroll) + 1)
+
+    def on_pre_enter(self, *_):
+        if self.run_count == 0:
+            self.report.text = "Enter an altitude in kilometres, then tap Run Atlas."
+
+    def refresh(self, *_):
+        self.altitude.focus = False
+        try:
+            altitude_km = float(self.altitude.text.strip().replace(",", "."))
+        except ValueError:
+            altitude_km = float("nan")
+        if not isfinite(altitude_km) or not 160 <= altitude_km <= 100_000:
+            self.show_result(
+                "Enter an altitude from 160 to 100,000 km, then tap Run Atlas.",
+                self.action_label,
+            )
+            return
+        self.run_count += 1
+        self.show_result(run_atlas_report(altitude_km, self.run_count), self.action_label)
+
+
+class AssistantScreen(Screen):
+
+    def __init__(self, go_back):
+        super().__init__(name="assistant")
+        self.history = []
+        panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+        panel.add_widget(Label(
+            text="AI ASSISTANT", font_size="22sp", bold=True,
+            color=(0, 0.875, 1, 1), size_hint_y=None, height=dp(44),
+        ))
+
+        self.transcript = GridLayout(cols=1, spacing=dp(16), size_hint_y=None)
+        self.transcript.bind(minimum_height=self.transcript.setter("height"))
+        self.scroll = ScrollView(do_scroll_x=False)
+        self.scroll.add_widget(self.transcript)
+        panel.add_widget(self.scroll)
+
+        navigation = BoxLayout(size_hint_y=None, height=dp(46), spacing=dp(8))
+        back = Button(text="Dashboard")
+        back.bind(on_release=go_back)
+        self.clear_button = Button(text="New chat")
+        self.clear_button.bind(on_release=self.clear_chat)
+        navigation.add_widget(back)
+        navigation.add_widget(self.clear_button)
+        panel.add_widget(navigation)
+
+        composer = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+        self.question = TextInput(
+            hint_text="Ask STARCORE…", multiline=False, font_size="17sp",
+        )
+        self.question.bind(on_text_validate=self.send_question)
+        self.send_button = Button(text="Send", size_hint_x=None, width=dp(76))
+        self.send_button.bind(on_release=self.send_question)
+        composer.add_widget(self.question)
+        composer.add_widget(self.send_button)
+        panel.add_widget(composer)
+        self.add_widget(panel)
+        self.show_chat()
+
+    def on_pre_enter(self, *_):
+        self.previous_softinput_mode = Window.softinput_mode
+        Window.softinput_mode = "pan"
+
+    def on_pre_leave(self, *_):
+        self.question.focus = False
+        Window.softinput_mode = self.previous_softinput_mode
+
+    def show_chat(self, status=""):
+        lines = []
+        for question, answer in self.history:
+            lines.extend((f"You\n{question}", f"STARCORE\n{answer}"))
+        if status:
+            lines.append(status)
+        if not lines:
+            lines.append("Start llama-server in Termux, then ask a question here. Replies run on this phone.")
+        self.transcript.clear_widgets()
+        for line in lines:
+            label = Label(
+                text=line, font_size="17sp", halign="left", valign="top", size_hint_y=None,
+            )
+            label.bind(
+                width=lambda widget, width: setattr(widget, "text_size", (width, None)),
+                texture_size=lambda widget, size: setattr(widget, "height", size[1]),
+            )
+            self.transcript.add_widget(label)
+        self.scroll.scroll_y = 0 if self.history or status else 1
+
+    def clear_chat(self, *_):
+        self.history.clear()
+        self.question.text = ""
+        self.show_chat()
+
+    def send_question(self, *_):
+        question = self.question.text.strip()
+        if not question or self.send_button.disabled:
+            return
+        self.question.focus = False
+        if len(question) > 1200:
+            self.show_chat("Please shorten your question to 1,200 characters or fewer.")
+            return
+        self.question.disabled = True
+        self.send_button.disabled = True
+        self.clear_button.disabled = True
+        self.show_chat(f"You\n{question}\n\nSTARCORE is thinking…")
+        Thread(target=self.request_answer, args=(self.history[-2:], question), daemon=True).start()
+
+    def request_answer(self, history, question):
+        answer = None
+        status = ""
+        try:
+            answer = ask_local_ai(history, question)
+        except TimeoutError:
+            status = "The local model took too long. Try a shorter question."
+        except (OSError, HTTPException):
+            status = "Can’t reach the AI. Start llama-server in Termux on port 8080, then tap Send."
+        except ValueError as error:
+            status = str(error)
+        Clock.schedule_once(lambda _: self.finish_question(question, answer, status))
+
+    def finish_question(self, question, answer, status):
+        if answer is not None:
+            self.history.append((question, answer))
+            self.history = self.history[-6:]
+            self.question.text = ""
+        self.question.disabled = False
+        self.send_button.disabled = False
+        self.clear_button.disabled = False
+        self.show_chat(status)
+
+
+from future_developments import make_future_developments_screen, make_space_hub_screen
+from nuclear_fission import make_fission_screen
 
 
 class StarcoreAndroid(App):
 
     def build(self):
         self.title = "STARCORE"
+        self.atlas_return_screen = "dashboard"
         screens = ScreenManager()
         dashboard = Screen(name="dashboard")
         root = BoxLayout(orientation="vertical", padding=15, spacing=12)
@@ -39,17 +601,20 @@ class StarcoreAndroid(App):
         grid.bind(minimum_height=grid.setter("height"))
 
         buttons = [
-            ("AI ASSISTANT", "Assistant interface ready"),
+            ("AI ASSISTANT", "AI Assistant selected"),
             ("GLOBAL WATCH", "Global Watch module selected"),
             ("WEATHER", "Weather Intelligence selected"),
+            ("SPACE HUB", "Space Hub selected"),
             ("ATLAS", "ATLAS Aerospace selected"),
+            ("NUCLEAR FISSION", "Nuclear Fission selected"),
             ("POLAR MONITOR", "Polar monitoring selected"),
+            ("FUTURE\nDEVELOPMENTS", "Future Developments selected"),
             ("TEST STARCORE", "STARCORE interface is working!"),
         ]
 
         for name, message in buttons:
             button = Button(
-                text=name, font_size=16, bold=True,
+                text=name, font_size=16, bold=True, halign="center",
                 background_normal="", background_color=(0, 0.45, 0.65, 1),
                 color=(1, 1, 1, 1), size_hint_y=None, height=110,
             )
@@ -85,6 +650,38 @@ class StarcoreAndroid(App):
 
         details.add_widget(panel)
         screens.add_widget(details)
+        screens.add_widget(AssistantScreen(go_back=self.show_dashboard))
+        screens.add_widget(ConditionsScreen(
+            name="weather",
+            heading="WEATHER · SELKIRK",
+            fetch_report=fetch_weather,
+            failure_message="Couldn’t load the Selkirk forecast. Check your connection and tap Retry.",
+            go_back=self.show_dashboard,
+        ))
+        screens.add_widget(ConditionsScreen(
+            name="global_watch",
+            heading="GLOBAL WATCH",
+            fetch_report=fetch_global_watch,
+            failure_message="Couldn’t load Global Watch. Check your connection and tap Retry.",
+            go_back=self.show_dashboard,
+            source="On-demand data · not an emergency alert service",
+            loading="Checking Global Watch…",
+        ))
+        screens.add_widget(ConditionsScreen(
+            name="polar_monitor",
+            heading="POLAR MONITOR",
+            fetch_report=fetch_polar_monitor,
+            failure_message="Couldn’t load station observations. Tap Retry to try again.",
+            go_back=self.show_dashboard,
+            source="Station observations via Ogimet (ogimet.com)",
+            loading="Loading station observations…",
+        ))
+        screens.add_widget(AtlasScreen(go_back=self.show_atlas_menu))
+        screens.add_widget(make_fission_screen(go_back=self.show_dashboard))
+        screens.add_widget(make_future_developments_screen(go_back=self.show_dashboard))
+        screens.add_widget(make_space_hub_screen(
+            go_back=self.show_dashboard, open_atlas=self.open_atlas,
+        ))
         return screens
 
     def update_background(self, instance, value):
@@ -93,12 +690,35 @@ class StarcoreAndroid(App):
 
     def open_module(self, title, message):
         self.status.text = message
+        if title == "ATLAS":
+            self.open_atlas()
+            return
+        screens = {
+            "AI ASSISTANT": "assistant",
+            "WEATHER": "weather",
+            "GLOBAL WATCH": "global_watch",
+            "POLAR MONITOR": "polar_monitor",
+            "SPACE HUB": "space_hub",
+            "NUCLEAR FISSION": "nuclear_fission",
+            "FUTURE\nDEVELOPMENTS": "future_developments",
+        }
+        if title in screens:
+            self.root.current = screens[title]
+            return
+
         self.detail_title.text = title
         self.detail_message.text = message
         self.root.current = "details"
 
     def show_dashboard(self, button):
         self.root.current = "dashboard"
+
+    def open_atlas(self, *_):
+        self.atlas_return_screen = self.root.current
+        self.root.current = "atlas"
+
+    def show_atlas_menu(self, *_):
+        self.root.current = self.atlas_return_screen
 
 
 if __name__ == "__main__":
