@@ -564,6 +564,7 @@ class AssistantScreen(Screen):
         self.show_chat(status)
 
 
+from future_developments import make_future_developments_screen
 from nuclear_fission import make_fission_screen
 
 
@@ -603,12 +604,13 @@ class StarcoreAndroid(App):
             ("ATLAS", "ATLAS Aerospace selected"),
             ("NUCLEAR FISSION", "Nuclear Fission selected"),
             ("POLAR MONITOR", "Polar monitoring selected"),
+            ("FUTURE\nDEVELOPMENTS", "Future Developments selected"),
             ("TEST STARCORE", "STARCORE interface is working!"),
         ]
 
         for name, message in buttons:
             button = Button(
-                text=name, font_size=16, bold=True,
+                text=name, font_size=16, bold=True, halign="center",
                 background_normal="", background_color=(0, 0.45, 0.65, 1),
                 color=(1, 1, 1, 1), size_hint_y=None, height=110,
             )
@@ -672,6 +674,7 @@ class StarcoreAndroid(App):
         ))
         screens.add_widget(AtlasScreen(go_back=self.show_dashboard))
         screens.add_widget(make_fission_screen(go_back=self.show_dashboard))
+        screens.add_widget(make_future_developments_screen(go_back=self.show_dashboard))
         return screens
 
     def update_background(self, instance, value):
@@ -687,6 +690,7 @@ class StarcoreAndroid(App):
             "POLAR MONITOR": "polar_monitor",
             "ATLAS": "atlas",
             "NUCLEAR FISSION": "nuclear_fission",
+            "FUTURE\nDEVELOPMENTS": "future_developments",
         }
         if title in screens:
             self.root.current = screens[title]
