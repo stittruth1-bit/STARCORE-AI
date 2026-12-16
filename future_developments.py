@@ -18,8 +18,8 @@ ROADMAP = (
     ("Android and offline AI", (
         ("Local Qwen assistant", "Simpler Termux and llama.cpp setup, model health checks, "
          "and controls for reply length and speed on Android."),
-        ("Mini Stargate", "Bring the Brain, Stargate Core, Memory, Vision, Voice, "
-         "Command Centre and Space Lab together in the Android app."),
+        ("Mini Stargate", "Run an offline mission from the Command Centre. "
+         "Choose a destination, set a power budget and review the mission log."),
         ("NVIDIA and quantum computing", "Explore CUDA and Jetson where separate hardware "
          "is available, Android acceleration on the phone, and quantum computing demos."),
         ("ULTRON series", "Continue the naming sequence from ULTRON5. Later ideas cover "
@@ -44,6 +44,8 @@ ROADMAP = (
     ("Space Academy and ATLAS", (
         ("Space Academy", "Build an Android-first 3D command centre with a virtual Earth "
          "observatory, ISS and Artemis activities, an AI guide and optional VR."),
+        ("Time Dilation Lab", "Compare how much time passes for a traveller and "
+         "someone on Earth during a high-speed round trip."),
         ("AZALEA and Space Intelligence", "Explore public Earth-observation and space-weather "
          "data, ISS and Starlink passes, and satellite orbits."),
         ("ATLAS9 Cryogenics", "Open the lesson above to explore how spacecraft "
@@ -423,6 +425,138 @@ def _make_neuralink_screen(back_to_roadmap):
     return screen
 
 
+def _make_stargate_screen(back_to_roadmap):
+    screen = Screen(name="mini_stargate")
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    panel.add_widget(_wrapped_label("Mini Stargate", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Command Centre · Offline simulation\n"
+        "Set a virtual power budget. Each route costs a different number of training points.",
+        "16sp", body,
+    ))
+
+    missions = {
+        "Earth orbit": (25, "Survey cloud cover for Space Lab."),
+        "Lunar orbit": (55, "Survey possible landing sites for Space Lab."),
+        "Mars orbit": (80, "Survey the surface for Space Lab."),
+    }
+    content.add_widget(_wrapped_label("Destination", "16sp", body, bold=True))
+    destination = Spinner(
+        text="Earth orbit", values=tuple(missions), size_hint_y=None, height=dp(46),
+    )
+    content.add_widget(destination)
+    power_label = _wrapped_label("", "16sp", body)
+    power = Slider(min=0, max=100, value=60, step=5, size_hint_y=None, height=dp(44))
+    route = _wrapped_label("", "16sp", body)
+    for widget in (power_label, power, route):
+        content.add_widget(widget)
+
+    run = Button(text="Run mission", size_hint_y=None, height=dp(48))
+    content.add_widget(run)
+    status = _wrapped_label("Ready for a training run.", "17sp", accent, bold=True)
+    content.add_widget(status)
+    content.add_widget(_wrapped_label("Mission log · This session", "18sp", accent, bold=True))
+    log = _wrapped_label("No missions run yet.", "16sp", body)
+    content.add_widget(log)
+    entries = []
+
+    def update_route(*_):
+        required, objective = missions[destination.text]
+        power_label.text = f"Power budget: {power.value:.0f} points"
+        route.text = f"Route cost: {required} points\n{objective}"
+
+    def run_mission(_button):
+        target = destination.text
+        required, _ = missions[target]
+        balance = int(power.value) - required
+        if balance < 0:
+            message = f"Mission held. Add {-balance} power points to reach {target}."
+            entry = f"{target} · Held"
+        else:
+            message = (
+                f"Mission complete. Arrived in {target.lower()} with {balance} "
+                "power points spare. Space Lab received the survey."
+            )
+            entry = f"{target} · Complete · {balance} points spare"
+        status.text = message
+        entries.insert(0, entry)
+        del entries[3:]
+        log.text = "\n".join(entries)
+
+    destination.bind(text=update_route)
+    power.bind(value=update_route)
+    run.bind(on_release=run_mission)
+    update_route()
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back to Future Developments", size_hint_y=None, height=dp(48))
+    back.bind(on_release=back_to_roadmap)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _make_time_dilation_screen(back_to_roadmap):
+    screen = Screen(name="time_dilation_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Time Dilation Lab", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Imagine you and a friend start with matching clocks. You fly out and back "
+        "at the same speed on both legs. Your friend stays on Earth. Compare clocks "
+        "when you meet again.", "16sp", body,
+    ))
+
+    speed_label = _wrapped_label("", "16sp", body)
+    speed = Slider(min=0, max=99, value=80, step=1, size_hint_y=None, height=dp(44))
+    duration_label = _wrapped_label("", "16sp", body)
+    duration = Slider(min=1, max=30, value=10, step=1, size_hint_y=None, height=dp(44))
+    result = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (speed_label, speed, duration_label, duration, result):
+        content.add_widget(widget)
+
+    def update_clocks(*_):
+        earth_years = duration.value
+        speed_fraction = speed.value / 100
+        traveller_years = earth_years * sqrt(1 - speed_fraction ** 2)
+        speed_label.text = f"Ship speed: {speed.value:.0f}% of light speed"
+        duration_label.text = f"Round trip as measured on Earth: {earth_years:.0f} years"
+        result.text = (
+            f"Earth clock: {earth_years:.2f} years\n"
+            f"Ship clock: {traveller_years:.2f} years\n"
+            f"The traveller ages {earth_years - traveller_years:.2f} years less."
+        )
+
+    speed.bind(value=update_clocks)
+    duration.bind(value=update_clocks)
+    update_clocks()
+    content.add_widget(_wrapped_label(
+        "Your heartbeat and clock feel normal onboard. Both follow the time you "
+        "experience. The calculation assumes instant changes of speed and ignores gravity.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back to Future Developments", size_hint_y=None, height=dp(48))
+    back.bind(on_release=back_to_roadmap)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 def make_future_developments_screen(go_back):
     screen = Screen(name="future_developments")
     panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
@@ -440,7 +574,12 @@ def make_future_developments_screen(go_back):
             manager.add_widget(lesson)
         manager.current = lesson.name
 
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
     for title, make_screen in (
+        ("Open Mini Stargate", _make_stargate_screen),
+        ("Open Time Dilation Lab", _make_time_dilation_screen),
         ("Open Neuralink Simulator", _make_neuralink_screen),
         ("Open ATLAS9 Cryogenics", _make_cryogenics_screen),
         ("Open ATLAS9 Torpor", _make_torpor_screen),
@@ -449,11 +588,8 @@ def make_future_developments_screen(go_back):
         lesson = make_screen(back_to_roadmap)
         button = Button(text=title, size_hint_y=None, height=dp(48))
         button.bind(on_release=partial(open_lesson, lesson))
-        panel.add_widget(button)
+        content.add_widget(button)
 
-    scroll = ScrollView(do_scroll_x=False)
-    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
-    content.bind(minimum_height=content.setter("height"))
     for heading, ideas in ROADMAP:
         content.add_widget(_wrapped_label(heading, "18sp", accent, bold=True))
         for title, description in ideas:
