@@ -877,11 +877,82 @@ def _make_recovery_screen(go_back):
     return screen
 
 
+def _water_budget(crew, days, recovery_percent):
+    """Return launch water, water without recycling, and outage endurance."""
+    daily_use = crew * 3
+    unrecovered_daily = daily_use * (100 - recovery_percent) / 100
+    launch_water = daily_use + (days - 1) * unrecovered_daily
+    return launch_water, daily_use * days, launch_water / daily_use
+
+
+def _make_life_support_screen(go_back):
+    screen = Screen(name="spacecraft_life_support")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Spacecraft Life Support", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "How much water would you pack for your crew? Change the mission and see "
+        "how much a recycler saves. Then see what happens if it fails at launch.",
+        "16sp", body,
+    ))
+
+    crew_label = _wrapped_label("", "16sp", body)
+    crew = Slider(min=1, max=12, value=4, step=1, size_hint_y=None, height=dp(44))
+    days_label = _wrapped_label("", "16sp", body)
+    days = Slider(min=1, max=180, value=30, step=1, size_hint_y=None, height=dp(44))
+    recovery_label = _wrapped_label("", "16sp", body)
+    recovery = Slider(min=0, max=100, value=90, step=1, size_hint_y=None, height=dp(44))
+    budget = _wrapped_label("", "17sp", accent, bold=True)
+    outage = _wrapped_label("", "17sp", body)
+    for widget in (crew_label, crew, days_label, days, recovery_label, recovery, budget, outage):
+        content.add_widget(widget)
+
+    def update_budget(*_):
+        crew_label.text = f"Crew size: {crew.value:.0f}"
+        days_label.text = f"Journey length (days): {days.value:.0f}"
+        recovery_label.text = f"Water recovered: {recovery.value:.0f}%"
+        launch, without, outage_days = _water_budget(crew.value, days.value, recovery.value)
+        budget.text = (
+            f"Water to load at launch: {launch:,.1f} L\n"
+            f"Water needed without recycling: {without:,.1f} L"
+        )
+        outage.text = (
+            f"If the recycler fails at launch, the same supply lasts "
+            f"{outage_days:,.1f} of {days.value:.0f} days."
+        )
+
+    crew.bind(value=update_budget)
+    days.bind(value=update_budget)
+    recovery.bind(value=update_budget)
+    update_budget()
+
+    content.add_widget(_wrapped_label(
+        "This educational model assumes each person uses 3 L per day. Recovered "
+        "water is available the next day, so the tanks start with a full day of "
+        "water even at 100% recovery. The model includes no emergency reserve.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
     ("Mini Stargate", "mini_stargate", _make_stargate_screen),
     ("Time Dilation Lab", "time_dilation_lab", _make_time_dilation_screen),
     ("Neuralink Simulator", "neuralink_simulator", _make_neuralink_screen),
     ("ATLAS9 Cryogenics", "atlas9_cryogenics", _make_cryogenics_screen),
+    ("Spacecraft Life Support", "spacecraft_life_support", _make_life_support_screen),
     ("ATLAS9 Torpor", "atlas9_torpor", _make_torpor_screen),
     ("Stasis Recovery", "stasis_recovery", _make_recovery_screen),
     ("ATLAS9 Capsule", "atlas9_capsule", _make_capsule_screen),
