@@ -947,12 +947,153 @@ def _make_life_support_screen(go_back):
     return screen
 
 
+def _power_budget(solar_kw, battery_kwh, sunlight_hours, science_kw, solar_factor):
+    """Idealised 24-hour electrical model; no conversion or storage losses."""
+    essential_kw, oxygen_kw, water_kw = 0.8, 0.7, 0.5
+    load_kw = essential_kw + oxygen_kw + water_kw + science_kw
+    effective_solar_kw = solar_kw * solar_factor
+    generated_kwh = effective_solar_kw * sunlight_hours
+    demand_kwh = load_kw * 24
+    dark_hours = 24 - sunlight_hours
+    dark_kwh = load_kw * dark_hours
+    # Assume a full battery at the start of darkness, followed by sunlight.
+    after_dark = max(0, battery_kwh - dark_kwh)
+    dark_shortfall = max(0, dark_kwh - battery_kwh)
+    sun_net = (effective_solar_kw - load_kw) * sunlight_hours
+    after_sun = min(battery_kwh, max(0, after_dark + sun_net))
+    sun_shortfall = max(0, -sun_net - after_dark)
+    sustainable = (
+        generated_kwh + 1e-9 >= demand_kwh
+        and battery_kwh + 1e-9 >= dark_kwh
+    )
+    return {
+        "load": load_kw, "generation": generated_kwh, "demand": demand_kwh,
+        "dark_hours": dark_hours, "dark_kwh": dark_kwh, "after_dark": after_dark,
+        "after_sun": after_sun, "shortfall": dark_shortfall + sun_shortfall,
+        "sustainable": sustainable, "outage_hours": battery_kwh / load_kw,
+    }
+
+
+def _make_power_management_screen(go_back):
+    screen = Screen(name="spacecraft_power")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Spacecraft Power Management", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Balance solar generation, battery storage and onboard electricity "
+        "use. Try a solar failure and reduce the optional science load.",
+        "16sp", body,
+    ))
+    labels = []
+    controls = []
+    settings = (
+        ("Solar array output in sunlight", 0, 20, 8, 0.5),
+        ("Battery capacity", 0, 100, 40, 1),
+        ("Sunlight per 24-hour cycle", 0, 24, 12, 1),
+        ("Optional science equipment", 0, 5, 1, 0.5),
+    )
+    for title, low, high, default, step in settings:
+        label = _wrapped_label(title, "16sp", body)
+        control = Slider(min=low, max=high, value=default, step=step,
+                         size_hint_y=None, height=dp(44))
+        labels.append(label)
+        controls.append(control)
+        content.add_widget(label)
+        content.add_widget(control)
+
+    content.add_widget(_wrapped_label("Solar array condition", "16sp", body))
+    modes = {"Normal output": 1.0, "50% output": 0.5, "Complete solar outage": 0.0}
+    mode = Spinner(text="Normal output", values=tuple(modes),
+                   size_hint_y=None, height=dp(48))
+    content.add_widget(mode)
+
+    status = _wrapped_label("", "19sp", accent, bold=True)
+    totals = _wrapped_label("", "17sp", body)
+    battery_label = _wrapped_label("", "16sp", body)
+    battery_bar = ProgressBar(max=100, value=0, size_hint_y=None, height=dp(18))
+    details = _wrapped_label("", "16sp", body)
+    for widget in (status, totals, battery_label, battery_bar, details):
+        content.add_widget(widget)
+
+    def update_power(*_):
+        solar, battery, daylight, science = (control.value for control in controls)
+        for label, (title, _, _, _, _), value, unit in zip(
+                labels, settings, (solar, battery, daylight, science),
+                ("kW", "kWh", "h", "kW")):
+            label.text = f"{title}: {value:g} {unit}"
+        result = _power_budget(solar, battery, daylight, science, modes[mode.text])
+        if result["shortfall"] > 1e-9:
+            status.text = "POWER SHORTFALL in this cycle"
+            status.color = (1, 0.42, 0.40, 1)
+        elif not result["sustainable"]:
+            status.text = "BATTERY DRAIN: not sustainable across repeated cycles"
+            status.color = (1, 0.78, 0.35, 1)
+        else:
+            status.text = "POWER BALANCED in this simplified model"
+            status.color = accent
+        totals.text = (
+            f"Essential systems: 0.8 kW\\n"
+            f"Oxygen generation: 0.7 kW | Water recycling: 0.5 kW\\n"
+            f"Total demand: {result['load']:.1f} kW\\n"
+            f"24-hour generation: {result['generation']:.1f} kWh\\n"
+            f"24-hour demand: {result['demand']:.1f} kWh\\n"
+            f"Daily energy balance: {result['generation'] - result['demand']:+.1f} kWh"
+        )
+        battery_label.text = (
+            f"Battery after {result['dark_hours']:.0f} h of darkness: "
+            f"{result['after_dark']:.1f} / {battery:.1f} kWh"
+        )
+        battery_bar.value = 100 * result["after_dark"] / battery if battery else 0
+        details.text = (
+            f"Battery after following sunlight period: {result['after_sun']:.1f} kWh\\n"
+            f"Unserved energy in this cycle: {result['shortfall']:.1f} kWh\\n"
+            f"Full battery with no solar power: {result['outage_hours']:.1f} hours "
+            "at selected loads."
+        )
+
+    for control in controls:
+        control.bind(value=update_power)
+    mode.bind(text=update_power)
+    update_power()
+
+    content.add_widget(_wrapped_label(
+        "Educational simulation only. All loads are illustrative. The battery "
+        "starts full before darkness; the next sunlight period follows. No "
+        "efficiency losses, battery ageing, reserves or real spacecraft control "
+        "are modelled. Never use this to size a real life-support system.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    footer = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(48))
+    back = Button(text="Back")
+    back.bind(on_release=go_back)
+    footer.add_widget(back)
+    reset = Button(text="Reset")
+    def reset_power(*_):
+        for control, (_, _, _, default, _) in zip(controls, settings):
+            control.value = default
+        mode.text = "Normal output"
+        update_power()
+    reset.bind(on_release=reset_power)
+    footer.add_widget(reset)
+    panel.add_widget(footer)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
     ("Mini Stargate", "mini_stargate", _make_stargate_screen),
     ("Time Dilation Lab", "time_dilation_lab", _make_time_dilation_screen),
     ("Neuralink Simulator", "neuralink_simulator", _make_neuralink_screen),
     ("ATLAS9 Cryogenics", "atlas9_cryogenics", _make_cryogenics_screen),
     ("Spacecraft Life Support", "spacecraft_life_support", _make_life_support_screen),
+    ("Spacecraft Power Management", "spacecraft_power", _make_power_management_screen),
     ("ATLAS9 Torpor", "atlas9_torpor", _make_torpor_screen),
     ("Stasis Recovery", "stasis_recovery", _make_recovery_screen),
     ("ATLAS9 Capsule", "atlas9_capsule", _make_capsule_screen),
