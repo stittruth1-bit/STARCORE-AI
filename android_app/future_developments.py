@@ -1230,7 +1230,223 @@ def _make_navigation_screen(go_back):
     return screen
 
 
+def _command_mission(crew, days, water, solar, capacity, fuel, correction,
+                     science, solar_factor=1.0, recycler_online=True, relay_online=True):
+    """Fictional daily energy, water and navigation accounting."""
+    days = int(days)
+    battery = capacity
+    water_start = water
+    daily_water = crew * 3.0
+    ideal_water, _, _ = _water_budget(crew, days, 90)
+    loads = (0.8, 0.7, 0.5 if recycler_online else 0.0, science)
+    total_demand = sum(loads)
+    power_reference = _power_budget(solar, capacity, 12, science, solar_factor)
+    energy_shortfall = [0.0] * 4
+    water_shortfall = 0.0
+    recycled = 0.0
+    alerts = []
+    # One planned sideways correction at departure, based on the same
+    # idealised navigation model as the standalone lesson.
+    target_distance = days * 86400 * 20
+    nav = _navigation_estimate(target_distance, 20, 20, correction, fuel, 60)
+    if not nav["affordable"]:
+        alerts.append("Planned course correction blocked: insufficient propellant.")
+    if not relay_online:
+        alerts.append("Communications relay unavailable; onboard simulation continues.")
+    if not recycler_online:
+        alerts.append("Water recycler offline.")
+    for day in range(1, days + 1):
+        recycler_served = 0.0
+        previous_shortfall = sum(energy_shortfall)
+        # Darkness precedes daylight; priority loads share the available
+        # energy in each 12-hour block. This is energy accounting, not
+        # a continuous-time electrical or biomedical model.
+        for generated in (0.0, solar * solar_factor * 12):
+            available = battery + generated
+            for index, load in enumerate(loads):
+                requested = load * 12
+                supplied = min(requested, available)
+                available -= supplied
+                energy_shortfall[index] += requested - supplied
+                if index == 2:
+                    recycler_served += supplied
+            battery = min(capacity, max(0.0, available))
+        supplied_water = min(water, daily_water)
+        water -= supplied_water
+        missing = daily_water - supplied_water
+        water_shortfall += missing
+        recovered = supplied_water * 0.9 * min(1.0, recycler_served / 12)
+        recycled += recovered
+        # Recovered water enters the supply for the next day.
+        water += recovered
+        if sum(energy_shortfall) > previous_shortfall + 1e-8 and not any(
+                a.startswith("Day") and "power" in a for a in alerts):
+            alerts.append(f"Day {day}: power shortage in one or more systems.")
+        if missing > 1e-8 and not any("water supply" in a for a in alerts):
+            alerts.append(f"Day {day}: water supply cannot meet the modeled demand.")
+    if energy_shortfall[0] + energy_shortfall[1] > 1e-8:
+        alerts.append("Essential or oxygen-system electrical demand not fully supplied.")
+    if energy_shortfall[2] > 1e-8:
+        alerts.append("Water recycling reduced by insufficient electrical energy.")
+    if energy_shortfall[3] > 1e-8:
+        alerts.append("Optional science load curtailed.")
+    if abs(nav["after_km"]) > 1:
+        alerts.append("Projected sideways miss exceeds the fictional 1 km target window.")
+    if battery <= 1e-8:
+        alerts.append("Battery empty at mission end.")
+    if water <= 1e-8:
+        alerts.append("Water tank empty at mission end.")
+    return {
+        "days": days, "water_start": water_start, "water_end": water,
+        "ideal_water": ideal_water, "water_shortfall": water_shortfall,
+        "recycled": recycled, "battery": battery, "demand": total_demand * 24 * days,
+        "generated": solar * solar_factor * 12 * days,
+        "shortfall": sum(energy_shortfall), "system_shortfalls": energy_shortfall,
+        "power_reference": power_reference, "navigation": nav, "alerts": alerts,
+        "relay_online": relay_online,
+    }
+
+
+def _make_command_centre_screen(go_back):
+    screen = Screen(name="spacecraft_command_centre")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Spacecraft Command Centre", "22sp", accent, bold=True))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(9), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Plan a fictional mission and run its connected systems. Power shortages "
+        "can reduce water recycling; longer missions consume more resources. "
+        "Each run starts with the selected full battery and supplies.",
+        "16sp", body,
+    ))
+    settings = (
+        ("Crew", 1, 12, 4, 1, "people"),
+        ("Mission length", 1, 90, 10, 1, "days"),
+        ("Water loaded", 0, 500, 40, 5, "L"),
+        ("Solar array", 0, 20, 8, 0.5, "kW"),
+        ("Battery capacity", 0, 100, 40, 1, "kWh"),
+        ("Propellant loaded", 0, 200, 40, 1, "kg"),
+        ("Sideways drift correction", 0, 100, 100, 5, "%"),
+        ("Optional science equipment", 0, 5, 1, 0.5, "kW"),
+    )
+    controls, labels = [], []
+    for title, low, high, default, step, _ in settings:
+        label = _wrapped_label(title, "16sp", body)
+        slider = Slider(min=low, max=high, value=default, step=step,
+                        size_hint_y=None, height=dp(44))
+        labels.append(label)
+        controls.append(slider)
+        content.add_widget(label)
+        content.add_widget(slider)
+    conditions = {
+        "Normal systems": (1.0, True, True),
+        "Solar array at 50%": (0.5, True, True),
+        "Complete solar outage": (0.0, True, True),
+        "Water recycler failure": (1.0, False, True),
+        "Communications relay lost": (1.0, True, False),
+    }
+    content.add_widget(_wrapped_label("Mission fault scenario", "16sp", body))
+    mode = Spinner(text="Normal systems", values=tuple(conditions),
+                   size_hint_y=None, height=dp(48))
+    content.add_widget(mode)
+    run = Button(text="Run mission simulation", size_hint_y=None, height=dp(54))
+    content.add_widget(run)
+    status = _wrapped_label("", "19sp", accent, bold=True)
+    power = _wrapped_label("", "17sp", body)
+    battery_bar = ProgressBar(max=100, value=0, size_hint_y=None, height=dp(18))
+    water_report = _wrapped_label("", "17sp", body)
+    water_bar = ProgressBar(max=100, value=0, size_hint_y=None, height=dp(18))
+    navigation = _wrapped_label("", "17sp", body)
+    alerts = _wrapped_label("", "16sp", body)
+    for widget in (status, power, battery_bar, water_report, water_bar, navigation, alerts):
+        content.add_widget(widget)
+
+    def update_inputs(*_):
+        for label, control, (title, _, _, _, _, unit) in zip(labels, controls, settings):
+            label.text = f"{title}: {control.value:g} {unit}"
+        status.text = "Ready — run mission to update the dashboard"
+        status.color = accent
+        power.text = water_report.text = navigation.text = alerts.text = ""
+        battery_bar.value = water_bar.value = 0
+
+    def run_mission(*_):
+        values = [control.value for control in controls]
+        report = _command_mission(*values, *conditions[mode.text])
+        nav = report["navigation"]
+        status.text = "MISSION REPORT — " + (
+            "ALERTS DETECTED" if report["alerts"] else "NO MODELED ALERTS")
+        status.color = (1, 0.65, 0.3, 1) if report["alerts"] else accent
+        short = report["system_shortfalls"]
+        power.text = (
+            f"POWER | {report['days']} days\n"
+            f"Generated: {report['generated']:,.1f} kWh\n"
+            f"Demand: {report['demand']:,.1f} kWh\n"
+            f"Unserved energy: {report['shortfall']:,.1f} kWh\n"
+            f"Essential / oxygen / recycler / science unserved: "
+            f"{short[0]:.1f} / {short[1]:.1f} / {short[2]:.1f} / {short[3]:.1f} kWh\n"
+            f"Ideal battery charge at mission end: {report['battery']:.1f} / {values[4]:.1f} kWh"
+        )
+        battery_bar.value = 100 * report["battery"] / values[4] if values[4] else 0
+        water_report.text = (
+            f"LIFE SUPPORT | WATER MODEL\n"
+            f"Ideal water to load with 90% recycling: {report['ideal_water']:.1f} L\n"
+            f"Water recycled: {report['recycled']:.1f} L\n"
+            f"Unserved modeled water demand: {report['water_shortfall']:.1f} L\n"
+            f"Water at mission end: {report['water_end']:.1f} L"
+        )
+        water_bar.value = 100 * report["water_end"] / report["water_start"] if report["water_start"] else 0
+        navigation.text = (
+            f"NAVIGATION & COMMS\n"
+            f"Planned correction: {'executed in model' if nav['affordable'] else 'blocked'}\n"
+            f"Propellant remaining: {nav['remaining_fuel']:.2f} kg\n"
+            f"Projected sideways miss: {nav['after_km']:+,.1f} km\n"
+            + (f"Relay round-trip delay: {nav['round_trip_s'] / 60:.2f} min"
+               if report["relay_online"] else "Relay unavailable")
+        )
+        alerts.text = "SIMULATED ALERT LOG\n" + (
+            "\n".join("- " + line for line in report["alerts"])
+            if report["alerts"] else "No alerts in this simplified mission.")
+
+    for control in controls:
+        control.bind(value=update_inputs)
+    mode.bind(text=update_inputs)
+    run.bind(on_release=run_mission)
+    update_inputs()
+    run_mission()
+
+    content.add_widget(_wrapped_label(
+        "Classroom model only. Fictional 12 h dark / 12 h sun cycles and ideal "
+        "storage, fixed electrical priority, 3 L/person/day model demand, up to "
+        "90% recovery and a straight-line 20 km/s cruise. The modeled oxygen "
+        "load measures electrical energy only, not oxygen supply or human survival. "
+        "No real hardware, reserve planning, health advice or flight control.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    footer = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(48))
+    back = Button(text="Back")
+    back.bind(on_release=go_back)
+    footer.add_widget(back)
+    reset = Button(text="Reset mission")
+    def reset_mission(*_):
+        for control, (_, _, _, default, _, _) in zip(controls, settings):
+            control.value = default
+        mode.text = "Normal systems"
+        update_inputs()
+        run_mission()
+    reset.bind(on_release=reset_mission)
+    footer.add_widget(reset)
+    panel.add_widget(footer)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
+    ("Spacecraft Command Centre", "spacecraft_command_centre", _make_command_centre_screen),
     ("Mini Stargate", "mini_stargate", _make_stargate_screen),
     ("Time Dilation Lab", "time_dilation_lab", _make_time_dilation_screen),
     ("Neuralink Simulator", "neuralink_simulator", _make_neuralink_screen),
