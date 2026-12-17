@@ -1,0 +1,964 @@
+"""Offline roadmap and interactive lessons for the STARCORE Android app."""
+
+from functools import partial
+from math import asinh, exp, hypot, sqrt
+
+from kivy.metrics import dp
+from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.button import Button
+from kivy.uix.label import Label
+from kivy.uix.progressbar import ProgressBar
+from kivy.uix.screenmanager import Screen
+from kivy.uix.scrollview import ScrollView
+from kivy.uix.slider import Slider
+from kivy.uix.spinner import Spinner
+from kivy.utils import escape_markup
+
+
+ROADMAP = (
+    ("Android and offline AI", (
+        ("Local Qwen assistant", "Simpler Termux and llama.cpp setup, model health checks, "
+         "and controls for reply length and speed on Android."),
+        ("Mini Stargate", "Run an offline mission from the Command Centre. "
+         "Choose a destination, set a power budget and review the mission log."),
+        ("NVIDIA and quantum computing", "Explore CUDA and Jetson where separate hardware "
+         "is available, Android acceleration on the phone, and quantum computing demos."),
+        ("ULTRON series", "Continue the naming sequence from ULTRON5. Later ideas cover "
+         "module coordination, asteroid awareness and scientific discovery."),
+        ("Doomsday Vault", "Explore offline backups and recovery copies for STARCORE, "
+         "inspired by Norway’s Svalbard Global Seed Vault."),
+    )),
+    ("Earth and Global Watch", (
+        ("Global Watch alerts", "Bring Android notifications and alert history to "
+         "regional and worldwide weather, rainfall, river levels and earthquakes."),
+        ("Antarctica Observatory", "Compare Vostok, South Pole and McMurdo against "
+         "seasonal norms, and explore sea ice, ocean conditions and polar heat."),
+        ("Ring of Fire", "Map public earthquake observations and put regional activity "
+         "in context with the Tectonic Observatory."),
+        ("Flood Diffuser Network", "Explore Ruth’s idea for floor and ground drainage "
+         "in flood-prone areas through an educational rainfall and runoff model."),
+        ("Evacuation planning", "Use fictional regional and mass evacuation scenarios "
+         "to explore transport capacity and bottlenecks."),
+        ("UK Energy Intelligence", "Explore public information on the UK power mix, "
+         "carbon intensity in southern Scotland and official energy notices."),
+    )),
+    ("Space Academy and ATLAS", (
+        ("Space Academy", "Build an Android-first 3D command centre with a virtual Earth "
+         "observatory, ISS and Artemis activities, an AI guide and optional VR."),
+        ("Time Dilation Lab", "Compare how much time passes for a traveller and "
+         "someone on Earth during a high-speed round trip."),
+        ("AZALEA and Space Intelligence", "Explore public Earth-observation and space-weather "
+         "data, ISS and Starlink passes, and satellite orbits."),
+        ("ATLAS9 Cryogenics", "Compare how quickly two cold tanks warm up and "
+         "explore the heat a spacecraft instrument cooler must remove."),
+        ("ATLAS9 Torpor", "Compare two clocks on a Jupiter mission and explore "
+         "what a hypothetical reduction in a passenger’s energy use could mean."),
+        ("Stasis Recovery", "Practise recovery checks with an awake crew member "
+         "and see how the ship handles a loss of robot or Earth communications."),
+        ("ATLAS9 Capsule", "Compare supplies saved with the extra equipment, "
+         "electricity and crew time a torpor pod would use."),
+        ("ATLAS learning missions", "Expand the orbit calculator into lessons on "
+         "satellites, lunar missions and asteroid observation."),
+        ("Antimatter and particle physics", "Create educational lessons on CERN, "
+         "particle physics and speculative space propulsion."),
+    )),
+    ("Energy, transport and materials", (
+        ("Fusion Power Station", "Explore China’s fusion magnet research, "
+         "superconductors and magnetic confinement through classroom-style simulations."),
+        ("Nuclear fission and waste", "Extend the civil fission lesson with a Chornobyl "
+         "Reactor 4 case study covering confinement, storage and disposal."),
+        ("Power for space", "Explore Carbon-14 battery concepts and the orbital solar ring idea."),
+        ("Wireless home power", "Compare household wireless charging concepts "
+         "through lessons on efficiency and range."),
+        ("Electric aircraft and monorail", "Add range, energy and passenger-capacity "
+         "examples for battery aircraft and electric public transport."),
+        ("TeraFab", "Open the simulator to see how wafer yield and chip screening "
+         "affect the supply of electronics kits for a civil research rocket."),
+        ("Perspex and circular materials", "Compare materials for a clear bench-test "
+         "cover and consider using a suitable Perspex offcut for the prototype."),
+    )),
+    ("Accessibility, smart home and robotics", (
+        ("iLENS vision assistance", "Explore affordable vision aids for children and "
+         "people on low incomes, alongside a long-term smart contact lens concept."),
+        ("Neuralink and brain–computer interfaces", "Try the cursor simulator above "
+         "to explore signal noise, accessibility and privacy."),
+        ("Smart home", "Explore Heatmiser NeoHub and neoPlug, timed sockets, lighting "
+         "and curtains, Crestron and Lutron, and TV remote or voice control."),
+        ("Humanoid robotics", "Explore simulated movement, voice interaction and "
+         "music-linked lighting."),
+    )),
+    ("New ideas to explore", (
+        ("Selkirk field dashboard", "Put rainfall, river trends and Bannerfield-to-Selkirk "
+         "bus information in one local view."),
+        ("Offline field notebook", "Save observations, mission notes and favourite "
+         "reports locally for use without a signal."),
+        ("Practice alerts", "Run a clearly marked demo of a flood or earthquake "
+         "notification and show where its sample data came from."),
+        ("Phone performance dashboard", "See which local model is loaded and compare "
+         "startup time, tokens per second and memory use."),
+        ("Space Academy missions", "Add guided challenges such as predicting an ISS pass "
+         "or choosing a circular orbit in ATLAS."),
+    )),
+)
+
+
+def _wrapped_label(text, font_size, color, bold=False, markup=False):
+    label = Label(
+        text=text, font_size=font_size, color=color, bold=bold, markup=markup,
+        size_hint_y=None, halign="left", valign="top",
+    )
+    label.bind(
+        width=lambda widget, width: setattr(widget, "text_size", (width, None)),
+        texture_size=lambda widget, size: setattr(widget, "height", size[1] + dp(4)),
+    )
+    label.text_size = (label.width, None)
+    return label
+
+
+def _make_cryogenics_screen(go_back):
+    screen = Screen(name="atlas9_cryogenics")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("ATLAS9 Cryogenics", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Cryogenics is the study and use of very low temperatures. Cooling an "
+        "infrared detector helps reduce heat-related noise so it can pick up fainter signals.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label(
+        "Webb’s Mid-Infrared Instrument (MIRI) uses a cryocooler to stay below 7 K, "
+        "roughly −266 °C. Source: NASA Webb Mission Team.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label("Tank warm-up experiment", "18sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "Two identical training tanks start at 80 K. Their surroundings stay at "
+        "295 K. Can you keep Tank B below 150 K after 12 hours?",
+        "16sp", body,
+    ))
+
+    initial_kelvin = 80
+    surrounding_kelvin = 295
+    reference_hours = 4
+    temperature_gap = surrounding_kelvin - initial_kelvin
+    time_label = _wrapped_label("", "16sp", body)
+    elapsed = Slider(min=0, max=24, value=6, step=1, size_hint_y=None, height=dp(44))
+    insulation_label = _wrapped_label("", "16sp", body)
+    insulation = Slider(min=1, max=8, value=4, step=1, size_hint_y=None, height=dp(44))
+    tank_a_label = _wrapped_label("", "16sp", body, bold=True)
+    tank_a_bar = ProgressBar(max=temperature_gap, size_hint_y=None, height=dp(14))
+    tank_b_label = _wrapped_label("", "16sp", body, bold=True)
+    tank_b_bar = ProgressBar(max=temperature_gap, size_hint_y=None, height=dp(14))
+    comparison = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (
+        time_label, elapsed, insulation_label, insulation,
+        tank_a_label, tank_a_bar, tank_b_label, tank_b_bar, comparison,
+    ):
+        content.add_widget(widget)
+
+    def update_tanks(*_):
+        hours = elapsed.value
+        warming_factor = insulation.value
+        tank_a_gain = temperature_gap * (1 - exp(-hours / reference_hours))
+        tank_b_gain = temperature_gap * (1 - exp(-hours / (reference_hours * warming_factor)))
+
+        time_label.text = f"Time elapsed: {hours:.0f} hours"
+        insulation_label.text = f"Tank B insulation (warming time): {warming_factor:.0f}× Tank A"
+        tank_a_label.text = f"Tank A (standard): {initial_kelvin + tank_a_gain:.1f} K"
+        tank_b_label.text = f"Tank B (adjustable): {initial_kelvin + tank_b_gain:.1f} K"
+        tank_a_bar.value = tank_a_gain
+        tank_b_bar.value = tank_b_gain
+        difference = tank_a_gain - tank_b_gain
+        if difference == 0:
+            comparison.text = "Both tanks are the same temperature"
+        else:
+            comparison.text = f"Tank B is {difference:.1f} K colder"
+
+    elapsed.bind(value=update_tanks)
+    insulation.bind(value=update_tanks)
+    update_tanks()
+    content.add_widget(_wrapped_label(
+        "The bars show warming from the 80 K starting point toward the surroundings. "
+        "A longer warming time scale represents better insulation. The model uses "
+        "fixed surroundings and a simple heat-transfer rate for training.",
+        "15sp", body,
+    ))
+
+    content.add_widget(_wrapped_label("Cooling a fictional instrument", "18sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "Change the target temperature and how much heat leaks in. The cooler "
+        "must remove that incoming heat each hour to hold the instrument at its target.",
+        "16sp", body,
+    ))
+
+    temperature_label = _wrapped_label("", "16sp", body)
+    temperature = Slider(min=4, max=100, value=7, step=1, size_hint_y=None, height=dp(44))
+    heat_label = _wrapped_label("", "16sp", body)
+    heat_load = Slider(min=0, max=1000, value=250, step=25, size_hint_y=None, height=dp(44))
+    result = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (temperature_label, temperature, heat_label, heat_load, result):
+        content.add_widget(widget)
+
+    def update_readout(*_):
+        kelvin = temperature.value
+        milliwatts = heat_load.value
+        joules_per_hour = milliwatts * 3.6
+        temperature_label.text = f"Target temperature: {kelvin:.0f} K ({kelvin - 273.15:.2f} °C)"
+        heat_label.text = f"Incoming heat: {milliwatts:.0f} mW"
+        result.text = f"Heat to remove in one hour: {joules_per_hour:,.0f} J"
+
+    temperature.bind(value=update_readout)
+    heat_load.bind(value=update_readout)
+    update_readout()
+    content.add_widget(_wrapped_label(
+        "This classroom model uses a constant heat load. It calculates heat removal "
+        "only. Real coolers also need electrical power, which depends on the cooler "
+        "and how cold it has to run.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _jupiter_times():
+    """Return Earth-frame and capsule seconds for the idealised 1 g flight."""
+    light_speed = 299_792_458  # metres per second
+    acceleration = 9.80665  # metres per second squared
+    half_distance = 300_000_000_000  # metres
+    earth_half_seconds = hypot(half_distance / light_speed, sqrt(2 * half_distance / acceleration))
+    capsule_half_seconds = light_speed / acceleration * asinh(acceleration * earth_half_seconds / light_speed)
+    return 2 * earth_half_seconds, 2 * capsule_half_seconds
+
+
+def _make_torpor_screen(go_back):
+    screen = Screen(name="atlas9_torpor")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("ATLAS9 Torpor", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "In torpor, an animal’s metabolism slows and its body uses less energy. "
+        "ESA has studied whether a similar state might help on long space missions. "
+        "Long-duration torpor in human passengers is hypothetical.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label("Earth to Jupiter", "18sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "Assume a straight path of 600 million km. The capsule starts at rest, "
+        "accelerates at 1 g to the midpoint, then brakes at 1 g to arrive at rest. "
+        "The model leaves out gravity and planetary motion.",
+        "16sp", body,
+    ))
+
+    earth_seconds, capsule_seconds = _jupiter_times()
+    capsule_days = capsule_seconds / 86_400
+    earth_days = earth_seconds / 86_400
+    clock_difference = earth_seconds - capsule_seconds
+    content.add_widget(_wrapped_label(
+        f"Earth clock: {earth_days:.2f} days\n"
+        f"Capsule clock: {capsule_days:.2f} days\n"
+        f"The capsule clock records {clock_difference:.1f} fewer seconds.",
+        "17sp", accent, bold=True,
+    ))
+
+    content.add_widget(_wrapped_label("Try a torpor scenario", "18sp", accent, bold=True))
+    reduction_label = _wrapped_label("", "16sp", body)
+    reduction = Slider(min=0, max=75, value=50, step=5, size_hint_y=None, height=dp(44))
+    energy = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (reduction_label, reduction, energy):
+        content.add_widget(widget)
+
+    def update_energy(*_):
+        percent = reduction.value
+        awake_equivalent = capsule_days * (1 - percent / 100)
+        reduction_label.text = f"Assumed reduction in energy use: {percent:.0f}%"
+        energy.text = (
+            f"Energy over the trip: equivalent to {awake_equivalent:.2f} "
+            f"days awake (baseline {capsule_days:.2f} days)."
+        )
+
+    reduction.bind(value=update_energy)
+    update_energy()
+    content.add_widget(_wrapped_label(
+        "The slider assumes the same reduction for the whole trip. It changes "
+        "the energy estimate only. The clocks depend on the flight path.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _make_capsule_screen(go_back):
+    screen = Screen(name="atlas9_capsule")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("ATLAS9 Capsule", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Model one passenger in a torpor pod and an awake crew member who checks it. "
+        "The pod concept includes monitoring for breathing, heart rate and temperature.",
+        "16sp", body,
+    ))
+    _, jupiter_seconds = _jupiter_times()
+    scenarios = {
+        "Jupiter at 1 g (5.73 days)": jupiter_seconds / 86_400,
+        "Long cruise (180 days)": 180,
+    }
+    content.add_widget(_wrapped_label("Trip duration", "16sp", body, bold=True))
+    scenario = Spinner(
+        text=next(iter(scenarios)), values=tuple(scenarios), size_hint_y=None, height=dp(46),
+    )
+    content.add_widget(scenario)
+
+    controls = (
+        ("Supplies used less", "%", 75, 50, 5),
+        ("Extra pod equipment", "kg", 150, 20, 1),
+        ("Extra electrical power", "W", 500, 150, 10),
+        ("Extra crew checks per day", "min", 120, 30, 5),
+    )
+    sliders = []
+    for title, unit, maximum, default, step in controls:
+        label = _wrapped_label("", "16sp", body)
+        slider = Slider(min=0, max=maximum, value=default, step=step,
+                        size_hint_y=None, height=dp(44))
+        sliders.append((title, unit, label, slider))
+        content.add_widget(label)
+        content.add_widget(slider)
+
+    content.add_widget(_wrapped_label("Mission totals", "18sp", accent, bold=True))
+    result = _wrapped_label("", "16sp", body)
+    content.add_widget(result)
+    content.add_widget(_wrapped_label(
+        "This fictional budget assumes 1 kg of adjustable supplies per awake day. "
+        "The mass change compares those supplies and the added pod equipment. "
+        "Electricity and crew time are shown separately. The model excludes extra "
+        "power-system mass, shielding and shared life support.",
+        "15sp", body,
+    ))
+
+    def update_budget(*_):
+        for title, unit, label, slider in sliders:
+            label.text = f"{title}: {slider.value:.0f}{' ' if unit != '%' else ''}{unit}"
+        reduction, equipment_kg, power_w, crew_minutes_per_day = (
+            slider.value for _, _, _, slider in sliders
+        )
+        days = scenarios[scenario.text]
+        saved_kg = days * reduction / 100  # baseline of 1 kg per day
+        mass_change = equipment_kg - saved_kg
+        power_kwh = power_w * 24 * days / 1000
+        crew_hours = crew_minutes_per_day * days / 60
+        result.text = (
+            f"Supplies saved: {saved_kg:,.2f} kg\n"
+            f"Net mass change: {mass_change:+,.2f} kg\n"
+            f"Extra electricity: {power_kwh:,.2f} kWh\n"
+            f"Extra crew time: {crew_hours:,.2f} hours"
+        )
+
+    scenario.bind(text=update_budget)
+    for _, _, _, slider in sliders:
+        slider.bind(value=update_budget)
+    update_budget()
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _make_neuralink_screen(go_back):
+    screen = Screen(name="neuralink_simulator")
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    panel.add_widget(_wrapped_label("Neuralink Simulator", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "A brain–computer interface (BCI) can translate patterns of brain activity "
+        "into commands. Neuralink’s experimental PRIME study investigates computer "
+        "control for people with paralysis. This offline lesson uses made-up signals.",
+        "16sp", body,
+    ))
+
+    cursor = _wrapped_label("", "20sp", accent, bold=True)
+    status = _wrapped_label("", "16sp", body)
+    moves = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(48))
+    for widget in (cursor, status, moves):
+        content.add_widget(widget)
+
+    noise_label = _wrapped_label("", "16sp", body)
+    noise = Slider(min=0, max=100, value=20, step=5, size_hint_y=None, height=dp(44))
+    lead_label = _wrapped_label("", "16sp", body)
+    lead = Slider(min=5, max=75, value=30, step=5, size_hint_y=None, height=dp(44))
+    for widget in (noise_label, noise, lead_label, lead):
+        content.add_widget(widget)
+
+    content.add_widget(_wrapped_label(
+        "Your chosen direction scores 75 points. Noise gives the opposite direction "
+        "points. The simulator moves only when one direction leads by enough points. "
+        "Try setting noise to 100, then compare a minimum lead of 20 with 30.",
+        "16sp", body,
+    ))
+    content.add_widget(_wrapped_label(
+        "A stricter rule can prevent unwanted movement but can also block intended "
+        "movement. A person using a real BCI needs control over what brain recordings "
+        "are collected and who can access them. This lesson collects no recordings.",
+        "16sp", body,
+    ))
+
+    position = 2
+
+    def show_cursor():
+        track = "   ".join("●" if cell == position else "○" for cell in range(5))
+        cursor.text = f"Cursor {position + 1} of 5\n{track}"
+
+    def update_settings(*_):
+        noise_label.text = f"Noise: {noise.value:.0f} points"
+        lead_label.text = f"Minimum lead to move: {lead.value:.0f} points"
+
+    def move(direction, _button):
+        nonlocal position
+        margin = 75 - noise.value
+        if abs(margin) < lead.value:
+            status.text = f"Cursor held. The lead was only {abs(margin):.0f} points."
+            return
+
+        decoded = direction if margin > 0 else -direction
+        next_position = max(0, min(4, position + decoded))
+        if next_position == position:
+            status.text = "The cursor reached the edge."
+        elif decoded == direction:
+            status.text = "The cursor moved in the intended direction."
+        else:
+            status.text = "Noise won. The cursor moved in the opposite direction."
+        position = next_position
+        show_cursor()
+
+    for title, direction in (("Try left", -1), ("Try right", 1)):
+        button = Button(text=title)
+        button.bind(on_release=partial(move, direction))
+        moves.add_widget(button)
+
+    status.text = "Tap Try left or Try right to send a simulated signal."
+    noise.bind(value=update_settings)
+    lead.bind(value=update_settings)
+    show_cursor()
+    update_settings()
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _make_stargate_screen(go_back):
+    screen = Screen(name="mini_stargate")
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    panel.add_widget(_wrapped_label("Mini Stargate", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Command Centre · Offline simulation\n"
+        "Set a virtual power budget. Each route costs a different number of training points.",
+        "16sp", body,
+    ))
+
+    missions = {
+        "Earth orbit": (25, "Survey cloud cover for Space Lab."),
+        "Lunar orbit": (55, "Survey possible landing sites for Space Lab."),
+        "Mars orbit": (80, "Survey the surface for Space Lab."),
+    }
+    content.add_widget(_wrapped_label("Destination", "16sp", body, bold=True))
+    destination = Spinner(
+        text="Earth orbit", values=tuple(missions), size_hint_y=None, height=dp(46),
+    )
+    content.add_widget(destination)
+    power_label = _wrapped_label("", "16sp", body)
+    power = Slider(min=0, max=100, value=60, step=5, size_hint_y=None, height=dp(44))
+    route = _wrapped_label("", "16sp", body)
+    for widget in (power_label, power, route):
+        content.add_widget(widget)
+
+    run = Button(text="Run mission", size_hint_y=None, height=dp(48))
+    content.add_widget(run)
+    status = _wrapped_label("Ready for a training run.", "17sp", accent, bold=True)
+    content.add_widget(status)
+    content.add_widget(_wrapped_label("Mission log · This session", "18sp", accent, bold=True))
+    log = _wrapped_label("No missions run yet.", "16sp", body)
+    content.add_widget(log)
+    entries = []
+
+    def update_route(*_):
+        required, objective = missions[destination.text]
+        power_label.text = f"Power budget: {power.value:.0f} points"
+        route.text = f"Route cost: {required} points\n{objective}"
+
+    def run_mission(_button):
+        target = destination.text
+        required, _ = missions[target]
+        balance = int(power.value) - required
+        if balance < 0:
+            message = f"Mission held. Add {-balance} power points to reach {target}."
+            entry = f"{target} · Held"
+        else:
+            message = (
+                f"Mission complete. Arrived in {target.lower()} with {balance} "
+                "power points spare. Space Lab received the survey."
+            )
+            entry = f"{target} · Complete · {balance} points spare"
+        status.text = message
+        entries.insert(0, entry)
+        del entries[3:]
+        log.text = "\n".join(entries)
+
+    destination.bind(text=update_route)
+    power.bind(value=update_route)
+    run.bind(on_release=run_mission)
+    update_route()
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _make_time_dilation_screen(go_back):
+    screen = Screen(name="time_dilation_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Time Dilation Lab", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Imagine you and a friend start with matching clocks. You fly out and back "
+        "at the same speed on both legs. Your friend stays on Earth. Compare clocks "
+        "when you meet again.", "16sp", body,
+    ))
+
+    speed_label = _wrapped_label("", "16sp", body)
+    speed = Slider(min=0, max=99, value=80, step=1, size_hint_y=None, height=dp(44))
+    duration_label = _wrapped_label("", "16sp", body)
+    duration = Slider(min=1, max=30, value=10, step=1, size_hint_y=None, height=dp(44))
+    result = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (speed_label, speed, duration_label, duration, result):
+        content.add_widget(widget)
+
+    def update_clocks(*_):
+        earth_years = duration.value
+        speed_fraction = speed.value / 100
+        traveller_years = earth_years * sqrt(1 - speed_fraction ** 2)
+        speed_label.text = f"Ship speed: {speed.value:.0f}% of light speed"
+        duration_label.text = f"Round trip as measured on Earth: {earth_years:.0f} years"
+        result.text = (
+            f"Earth clock: {earth_years:.2f} years\n"
+            f"Ship clock: {traveller_years:.2f} years\n"
+            f"The traveller ages {earth_years - traveller_years:.2f} years less."
+        )
+
+    speed.bind(value=update_clocks)
+    duration.bind(value=update_clocks)
+    update_clocks()
+    content.add_widget(_wrapped_label(
+        "Your heartbeat and clock feel normal onboard. Both follow the time you "
+        "experience. The calculation assumes instant changes of speed and ignores gravity.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _make_terafab_screen(go_back):
+    screen = Screen(name="terafab_simulator")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("TeraFab Simulator", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Supply a research rocket’s electronics. Chips read sensors, monitor power "
+        "and help send measurements back to the ground.",
+        "16sp", body,
+    ))
+
+    dies_per_wafer = 200
+    chips_per_kit = 20
+    kit_target = 4_000
+    content.add_widget(_wrapped_label(
+        f"Training scenario: {dies_per_wafer} chips per wafer, {chips_per_kit} chips "
+        f"per kit. Aim to supply {kit_target:,} kits per day.",
+        "15sp", body,
+    ))
+
+    wafer_label = _wrapped_label("", "16sp", body, bold=True)
+    wafers = Slider(min=0, max=1000, value=500, step=10, size_hint_y=None, height=dp(44))
+    yield_label = _wrapped_label("", "16sp", body, bold=True)
+    wafer_yield = Slider(min=0, max=100, value=80, step=1, size_hint_y=None, height=dp(44))
+    screening_label = _wrapped_label("", "16sp", body, bold=True)
+    screening = Slider(min=0, max=100, value=90, step=1, size_hint_y=None, height=dp(44))
+    result = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (wafer_label, wafers, yield_label, wafer_yield, screening_label, screening, result):
+        content.add_widget(widget)
+
+    def update_production(*_):
+        wafer_count = int(wafers.value)
+        yield_percent = int(wafer_yield.value)
+        screening_percent = int(screening.value)
+        chips_made = wafer_count * dies_per_wafer
+        working_chips = chips_made * yield_percent // 100
+        screened_chips = working_chips * screening_percent // 100
+        kits = screened_chips // chips_per_kit
+
+        wafer_label.text = f"Wafers processed per day: {wafer_count:,}"
+        yield_label.text = f"Wafer yield (chips that work): {yield_percent}%"
+        screening_label.text = f"Screening pass rate: {screening_percent}%"
+        target_status = f"Target met ({kit_target:,} kits/day)"
+        if kits < kit_target:
+            target_status = f"Target shortfall: {kit_target - kits:,} kits/day"
+
+        result.text = (
+            f"Chips made: {chips_made:,}/day\n"
+            f"Working chips: {working_chips:,}/day\n"
+            f"Chips passing screening: {screened_chips:,}/day\n"
+            f"Complete electronics kits: {kits:,}/day\n"
+            f"{target_status}"
+        )
+
+    wafers.bind(value=update_production)
+    wafer_yield.bind(value=update_production)
+    screening.bind(value=update_production)
+    update_production()
+    content.add_widget(_wrapped_label(
+        "A working chip can still fail a later screening test. This simplified, "
+        "offline model uses fictional rates and kit sizes. Actual space hardware "
+        "needs mission-specific testing.",
+        "15sp", body,
+    ))
+
+    content.add_widget(_wrapped_label("Perspex prototype cover", "19sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "For a ground-test electronics box, a clear Perspex offcut would let you "
+        "see the circuit board and indicator lights through the cover. Compare "
+        "the mass of two covers using the same volume of material.",
+        "16sp", body,
+    ))
+
+    perspex_density = 1.19
+    aluminium_density = 2.70
+    volume_label = _wrapped_label("", "16sp", body, bold=True)
+    volume = Slider(min=25, max=250, value=100, step=5, size_hint_y=None, height=dp(44))
+    material_result = _wrapped_label("", "17sp", accent, bold=True)
+    for widget in (volume_label, volume, material_result):
+        content.add_widget(widget)
+
+    def update_cover_mass(*_):
+        volume_cm3 = volume.value
+        perspex_mass = volume_cm3 * perspex_density
+        aluminium_mass = volume_cm3 * aluminium_density
+        volume_label.text = f"Material volume per cover: {volume_cm3:.0f} cm³"
+        material_result.text = (
+            f"Cast Perspex: {perspex_mass:.1f} g\n"
+            f"Aluminium: {aluminium_mass:.1f} g\n"
+            f"Mass saved with Perspex: {aluminium_mass - perspex_mass:.1f} g"
+        )
+
+    volume.bind(value=update_cover_mass)
+    update_cover_mass()
+    content.add_widget(_wrapped_label(
+        "Mass = volume × density. Check stiffness and heat resistance separately. "
+        "Typical densities: 1.19 g/cm³ (Perspex cast acrylic sheet data) and "
+        "2.70 g/cm³ (Royal Society of Chemistry aluminium data).",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _make_recovery_screen(go_back):
+    screen = Screen(name="stasis_recovery")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Stasis Recovery", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Fictional training mission. Keep an awake crew member at the controls "
+        "while the other astronaut recovers.",
+        "16sp", body,
+    ))
+
+    # Each check has two decisions, with the safer decision listed first here.
+    waking = (
+        "Waking", "The astronaut opens their eyes. How do you check they are responding?",
+        "Ask a simple question", "Hand over flight control",
+        "They answer the robot. The awake crew member remains at the controls.",
+        "Open eyes are only one observation. Check for a meaningful response.",
+    )
+    stabilising = (
+        "Stabilising", "The pod can report how breathing and circulation are changing.",
+        "Review the pod readings", "Continue after one reply",
+        "The fictional pod readings are steady. Continue to the practice task.",
+        "A reply confirms responsiveness. The pod readings tell you how the body is doing.",
+    )
+    robot_failure = (
+        "Stabilising", "The robot has lost its link. The pod has an independent local display.",
+        "Check the local pod display", "Wait for Earth to reply",
+        "The awake crew reads the pod locally. The fictional readings are steady.",
+        "The Earth link is down. The awake crew can check the pod immediately.",
+    )
+    retry = (
+        "Returning to duty", "The astronaut is awake but misses part of a practice task.",
+        "Allow recovery and retry", "Hand over flight control",
+        "The awake crew stays in control. After more simulated recovery time, the astronaut retries.",
+        "Waking and completing a task are separate milestones. Keep the awake crew in control.",
+    )
+    handover = (
+        "Returning to duty", "The astronaut completes the practice task successfully.",
+        "Ask the awake crew to review", "Let the robot decide alone",
+        "The awake crew reviews the checks and approves the fictional handover.",
+        "The awake crew is responsible for deciding when to hand over.",
+    )
+    scenarios = {
+        "Slow recovery": ((waking, stabilising, retry, handover),
+                          "Earth link: delayed", "Report sent. An Earth reply will take time."),
+        "Robot loses contact": ((waking, robot_failure, handover),
+                                "Earth link: unavailable", "Report queued for the next connection."),
+        "Near Earth training": ((waking, stabilising, handover),
+                                "Earth link: training relay online", "Report sent via the training relay."),
+    }
+    mode = Spinner(text="Slow recovery", values=tuple(scenarios),
+                   size_hint_y=None, height=dp(48))
+    content.add_widget(mode)
+    link = _wrapped_label("", "15sp", body)
+    content.add_widget(link)
+    send_report = Button(text="Send status report", size_hint_y=None, height=dp(48))
+    content.add_widget(send_report)
+
+    stage_label = _wrapped_label("", "19sp", accent, bold=True)
+    prompt = _wrapped_label("", "17sp", body)
+    decisions = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    options = [Button() for _ in range(2)]
+    for button in options:
+        decisions.add_widget(button)
+    feedback = _wrapped_label("", "16sp", accent)
+    for widget in (stage_label, prompt, decisions, feedback):
+        content.add_widget(widget)
+
+    stage = 0
+
+    def show_stage():
+        checks, _, _ = scenarios[mode.text]
+        complete = stage == len(checks)
+        decisions.disabled = complete
+        decisions.opacity = 0 if complete else 1
+        decisions.height = dp(0 if complete else 104)
+        if complete:
+            stage_label.text = "Recovery complete"
+            prompt.text = "The simulated astronaut has returned to duty."
+            return
+
+        phase, question, correct, alternative, _, _ = checks[stage]
+        stage_label.text = phase
+        prompt.text = question
+        choices = (correct, alternative) if stage % 2 == 0 else (alternative, correct)
+        for button, choice in zip(options, choices):
+            button.text = choice
+
+    def choose(button):
+        nonlocal stage
+        checks, _, _ = scenarios[mode.text]
+        if stage == len(checks):
+            return
+        _, _, correct, _, passed, hint = checks[stage]
+        if button.text != correct:
+            feedback.text = hint
+            return
+        feedback.text = passed
+        stage += 1
+        show_stage()
+
+    def reset(*_):
+        nonlocal stage
+        stage = 0
+        _, link_status, _ = scenarios[mode.text]
+        link.text = link_status
+        feedback.text = ""
+        scroll.scroll_y = 1
+        show_stage()
+
+    def report(_button):
+        _, link_status, result = scenarios[mode.text]
+        link.text = f"{link_status}\n{result}"
+
+    for button in options:
+        button.bind(on_release=choose)
+    send_report.bind(on_release=report)
+    mode.bind(text=reset)
+    reset()
+
+    content.add_widget(_wrapped_label(
+        "Starlink is an Earth-orbit network. A Mars mission can face long signal "
+        "delays or outages, so recovery checks run aboard the ship. "
+        "Deep synthetic torpor for humans remains a research concept.",
+        "15sp", body,
+    ))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    footer = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(48))
+    back = Button(text="Back")
+    back.bind(on_release=go_back)
+    footer.add_widget(back)
+    restart = Button(text="Restart scenario")
+    restart.bind(on_release=reset)
+    footer.add_widget(restart)
+    panel.add_widget(footer)
+    screen.add_widget(panel)
+    return screen
+
+
+LESSONS = (
+    ("Mini Stargate", "mini_stargate", _make_stargate_screen),
+    ("Time Dilation Lab", "time_dilation_lab", _make_time_dilation_screen),
+    ("Neuralink Simulator", "neuralink_simulator", _make_neuralink_screen),
+    ("ATLAS9 Cryogenics", "atlas9_cryogenics", _make_cryogenics_screen),
+    ("ATLAS9 Torpor", "atlas9_torpor", _make_torpor_screen),
+    ("Stasis Recovery", "stasis_recovery", _make_recovery_screen),
+    ("ATLAS9 Capsule", "atlas9_capsule", _make_capsule_screen),
+)
+
+
+def _open_lesson(menu, name, make_screen, _button):
+    manager = menu.manager
+
+    def go_back(_button):
+        manager.current = manager.get_screen(name).return_screen
+
+    if not manager.has_screen(name):
+        manager.add_widget(make_screen(go_back))
+    manager.get_screen(name).return_screen = menu.name
+    manager.current = name
+
+
+def make_space_hub_screen(go_back, open_atlas):
+    screen = Screen(name="space_hub")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Space Hub", "24sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Offline simulations and lessons", "15sp", body))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    atlas = Button(text="ATLAS Orbit Calculator", size_hint_y=None, height=dp(52))
+    atlas.bind(on_release=open_atlas)
+    content.add_widget(atlas)
+
+    for title, name, make_screen in LESSONS:
+        if name == "neuralink_simulator":
+            continue
+        button = Button(text=title, size_hint_y=None, height=dp(52))
+        button.bind(on_release=partial(_open_lesson, screen, name, make_screen))
+        content.add_widget(button)
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back to dashboard", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def make_future_developments_screen(go_back):
+    screen = Screen(name="future_developments")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Future Developments", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Ideas, research and planned upgrades", "15sp", body))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    lessons = (("TeraFab Simulator", "terafab_simulator", _make_terafab_screen), *LESSONS)
+    for title, name, make_screen in lessons:
+        button = Button(text=f"Open {title}", size_hint_y=None, height=dp(48))
+        button.bind(on_release=partial(_open_lesson, screen, name, make_screen))
+        content.add_widget(button)
+
+    for heading, ideas in ROADMAP:
+        content.add_widget(_wrapped_label(heading, "18sp", accent, bold=True))
+        for title, description in ideas:
+            item = f"[b]{escape_markup(title)}[/b]\n{escape_markup(description)}"
+            content.add_widget(_wrapped_label(item, "16sp", body, markup=True))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back to dashboard", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
