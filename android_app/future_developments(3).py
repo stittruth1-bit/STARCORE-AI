@@ -19,8 +19,6 @@ ROADMAP = (
     ("Android and offline AI", (
         ("Local Qwen assistant", "Simpler Termux and llama.cpp setup, model health checks, "
          "and controls for reply length and speed on Android."),
-        ("NVIDIA acceleration", "Explore CUDA and Jetson where separate hardware "
-         "is available, and Android acceleration on the phone."),
         ("ULTRON series", "Continue the naming sequence from ULTRON5. Later ideas cover "
          "module coordination, asteroid awareness and scientific discovery."),
         ("Doomsday Vault", "Explore offline backups and recovery copies for STARCORE, "
@@ -47,8 +45,8 @@ ROADMAP = (
          "data, ISS and Starlink passes, and satellite orbits."),
         ("ATLAS learning missions", "Expand the orbit calculator into lessons on "
          "satellites, ISS pass prediction, lunar missions and asteroid observation."),
-        ("Antimatter and particle physics", "Create educational lessons on CERN, "
-         "particle physics and speculative space propulsion."),
+        ("Antimatter propulsion concepts", "Explore theoretical spacecraft propulsion, "
+         "its energy and engineering constraints, separately from basic particle physics."),
     )),
     ("Energy, transport and materials", (
         ("Fusion Power Station", "Explore China’s fusion magnet research, "
@@ -2198,12 +2196,834 @@ def _make_quantum_lab_screen(go_back):
     return screen
 
 
+_PARTICLE_ELEMENTS = ("Hydrogen", "Helium", "Lithium", "Beryllium", "Boron",
+                      "Carbon", "Nitrogen", "Oxygen", "Fluorine", "Neon")
+_PARTICLE_QUARKS = {
+    "Proton": (("up", 2), ("up", 2), ("down", -1)),
+    "Neutron": (("up", 2), ("down", -1), ("down", -1)),
+    "Antiproton": (("anti-up", -2), ("anti-up", -2), ("anti-down", 1)),
+    "Antineutron": (("anti-up", -2), ("anti-down", 1), ("anti-down", 1)),
+}
+_PARTICLE_LESSONS = {
+    "Proton": "Positive charge (+1). Protons in the nucleus determine which element an atom belongs to. A proton is made of quarks and gluons; its valence quarks are up, up, down.",
+    "Neutron": "No net electric charge. Most atomic nuclei contain neutrons. A neutron is made of quarks and gluons; its valence quarks are up, down, down.",
+    "Electron": "Negative charge (-1). Electrons occupy quantum states around nuclei, not tiny planetary orbits. An electron is an elementary particle called a lepton, not a collection of quarks.",
+    "Quarks": "Elementary matter particles. Six types are known: up, down, charm, strange, top and bottom. Up and down quarks are the valence quarks in ordinary protons and neutrons. Gluons mediate the strong interaction that binds quarks.",
+}
+_PARTICLE_CERN_LINKS = (
+    ("CERN: Subatomic particles", "https://home.cern/science/physics/subatomic-particles/"),
+    ("CERN: The Standard Model", "https://home.cern/science/physics/standard-model/"),
+    ("CERN: Antimatter", "https://home.cern/science/physics/antimatter/"),
+    ("CERN: Large Hadron Collider", "https://home.cern/science/accelerators/large-hadron-collider/"),
+)
+
+
+def _particle_atom(protons, neutrons, electrons):
+    if not 1 <= protons <= len(_PARTICLE_ELEMENTS) or min(neutrons, electrons) < 0:
+        raise ValueError("Atom builder supports elements 1-10 and non-negative particle counts")
+    return _PARTICLE_ELEMENTS[protons-1], protons+neutrons, protons-electrons
+
+
+def _particle_charge(name):
+    return sum(charge for _, charge in _PARTICLE_QUARKS[name]) / 3
+
+
+def _open_particle_cern(url):
+    """Open only the lab's explicitly listed official HTTPS resources."""
+    if url not in {link for _, link in _PARTICLE_CERN_LINKS}:
+        return False
+    return _open_learning_url(url)
+
+
+def _open_learning_url(url):
+    try:
+        from kivy.utils import platform
+        if platform == "android":
+            from jnius import autoclass
+            activity = autoclass("org.kivy.android.PythonActivity").mActivity
+            Intent = autoclass("android.content.Intent")
+            Uri = autoclass("android.net.Uri")
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            return True
+        import webbrowser
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
+
+
+def _make_particle_physics_screen(go_back):
+    screen = Screen(name="particle_physics_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Particle Physics Lab", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label(
+        "Learn offline | Optional CERN reading links", "15sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(text):
+        content.add_widget(_wrapped_label(text, "18sp", accent, bold=True))
+    def button(text, callback, parent=content):
+        b = Button(text=text, size_hint_y=None, height=dp(48))
+        b.bind(on_release=callback)
+        parent.add_widget(b)
+        return b
+
+    heading("1. What is matter made of?")
+    content.add_widget(_wrapped_label(
+        "Ordinary matter around us contains atoms. A typical atom has a nucleus "
+        "of protons and neutrons surrounded by electrons. Hydrogen-1 is an "
+        "exception: its nucleus has just one proton and no neutrons.", "16sp", body))
+    lesson = _wrapped_label(_PARTICLE_LESSONS["Proton"], "16sp", body)
+    def choose_lesson(name, _button):
+        lesson.text = name + "\n" + _PARTICLE_LESSONS[name]
+    for names in (("Proton","Neutron"),("Electron","Quarks")):
+        row = BoxLayout(spacing=dp(6), size_hint_y=None,height=dp(48))
+        for name in names:
+            button(name,partial(choose_lesson,name),row)
+        content.add_widget(row)
+    content.add_widget(lesson)
+
+    heading("2. Build an atom")
+    content.add_widget(_wrapped_label(
+        "Change the proton, neutron and electron counts. See how the element, "
+        "mass number and overall electric charge change.", "15sp", body))
+    controls = {}
+    summary = _wrapped_label("", "17sp", accent, bold=True)
+    updating = [False]
+    def refresh_atom(*_):
+        if updating[0]:
+            return
+        p,n,e = [int(controls[k][1].value) for k in ("Protons","Neutrons","Electrons")]
+        for name,(label,slider) in controls.items():
+            label.text = f"{name}: {int(slider.value)}"
+        element,mass,charge = _particle_atom(p,n,e)
+        kind = "neutral atom" if charge==0 else "positive ion" if charge>0 else "negative ion"
+        summary.text = (f"{element}-{mass} | {kind}\n"
+                        f"Atomic number: {p} | Mass number: {mass}\n"
+                        f"Electric charge: {charge:+d} e (elementary charge units)")
+    for name,low,high,value in (("Protons",1,10,1),("Neutrons",0,20,0),("Electrons",0,12,1)):
+        label = _wrapped_label("", "16sp", body)
+        slider = Slider(min=low,max=high,value=value,step=1,size_hint_y=None,height=dp(42))
+        controls[name]=(label,slider)
+        slider.bind(value=refresh_atom)
+        content.add_widget(label); content.add_widget(slider)
+    def atom_preset(counts,_button):
+        updating[0]=True
+        try:
+            for key,value in zip(("Protons","Neutrons","Electrons"),counts):
+                controls[key][1].value=value
+        finally:
+            updating[0]=False
+        refresh_atom()
+    for name,counts in (("Hydrogen-1",(1,0,1)),("Helium-4",(2,2,2)),("Carbon-12",(6,6,6))):
+        button(name,partial(atom_preset,counts))
+    content.add_widget(summary)
+    content.add_widget(_wrapped_label(
+        "This builder counts particles only. Some settings describe unstable "
+        "or unbound combinations that cannot exist as durable atoms.", "14sp", body))
+    refresh_atom()
+
+    heading("3. Inside the nucleus: quarks")
+    content.add_widget(_wrapped_label(
+        "Quark electric charges are fractions of the elementary charge e. "
+        "Up = +2/3 e; down = -1/3 e. Antiquarks have opposite charges.", "16sp", body))
+    quark_detail = _wrapped_label("", "16sp", body)
+    def show_quarks(name,_button=None):
+        pieces = _PARTICLE_QUARKS[name]
+        formula = " + ".join(f"({charge:+d}/3)" for _,charge in pieces)
+        quark_detail.text = (name + ": " + ", ".join(q for q,_ in pieces) +
+                             f"\nCharge: {formula} = {_particle_charge(name):+g} e")
+    for names in (("Proton","Neutron"),("Antiproton","Antineutron")):
+        row = BoxLayout(spacing=dp(6),size_hint_y=None,height=dp(48))
+        for name in names:
+            button(name,partial(show_quarks,name),row)
+        content.add_widget(row)
+    content.add_widget(quark_detail)
+    content.add_widget(_wrapped_label(
+        "These are valence quark diagrams, a simplified description. Protons "
+        "and neutrons also contain gluons and changing quark-antiquark contributions.", "14sp", body))
+    show_quarks("Proton")
+
+    heading("4. What is antimatter?")
+    content.add_widget(_wrapped_label(
+        "A particle and its antiparticle have equal mass, but opposite electric "
+        "charge if charged and opposite relevant quantum numbers. "
+        "The electron's antiparticle is a positron. An antihydrogen atom has an "
+        "antiproton and a positron. It is electrically neutral, just like hydrogen.", "16sp", body))
+    pair = Spinner(text="Electron + positron",values=("Electron + positron",
+                  "Proton + antiproton","Neutron + antineutron","Electron + proton"),
+                  size_hint_y=None,height=dp(48))
+    content.add_widget(pair)
+    pair_result = _wrapped_label("Select a pair and run the thought experiment.", "16sp", body)
+    def examine_pair(_button):
+        explanations = {
+            "Electron + positron": "Matching particle and antiparticle. They can annihilate, for example into photons, conserving energy and momentum.",
+            "Proton + antiproton": "Matching composite particle and antiparticle. Annihilation can produce other particles, often mesons, which may then decay.",
+            "Neutron + antineutron": "Both have zero electric charge, but they are particle and antiparticle. Their annihilation can create other particles.",
+            "Electron + proton": "Ordinary matter, not a particle-antiparticle pair. They may bind to form hydrogen under suitable conditions.",
+        }
+        pair_result.text = explanations[pair.text]
+    button("Examine particle pair",examine_pair)
+    content.add_widget(pair_result)
+    content.add_widget(_wrapped_label(
+        "Annihilation transforms the initial particles into other particles or "
+        "radiation; energy and momentum are conserved. Antimatter is real, "
+        "but producing and storing it is extremely challenging. It is not a "
+        "ready-made energy source or proven spacecraft fuel.", "15sp", body))
+
+    heading("5. Explore CERN")
+    content.add_widget(_wrapped_label(
+        "CERN researchers use accelerators and detectors to investigate "
+        "fundamental particles. The Large Hadron Collider collides energetic "
+        "particles, helping scientists study matter and its interactions. "
+        "CERN also investigates why the observable universe contains far more "
+        "matter than antimatter.", "16sp",body))
+    link_status = _wrapped_label("Official CERN links open externally and need internet access.", "14sp",body)
+    def visit(url,_button):
+        link_status.text = (f"Opening official CERN resource:\n{url}" if _open_particle_cern(url)
+                            else f"Browser could not open. Visit manually:\n{url}")
+    for title,url in _PARTICLE_CERN_LINKS:
+        button(title,partial(visit,url))
+    content.add_widget(link_status)
+
+    heading("6. Check your understanding")
+    questions = (
+        ("Which particle decides the chemical element?",("Electron","Proton","Neutron"),1,
+         "The number of protons is the atomic number."),
+        ("What is an electron's antiparticle?",("Positron","Antiproton","Neutron"),0,
+         "A positron has the electron's mass and opposite electric charge."),
+        ("What is the total electric charge of a neutron?",("+1 e","-1 e","0 e"),2,
+         "The valence quark charges add to zero."),
+        ("Which of these is elementary?",("Atom","Proton","Electron"),2,
+         "Electrons are leptons; protons and atoms are composite."),
+    )
+    current = [0]
+    qlabel = _wrapped_label("", "16sp",body)
+    content.add_widget(qlabel)
+    feedback = _wrapped_label("", "16sp",accent)
+    answers = []
+    def answer(index,_button):
+        question,options,correct,explanation=questions[current[0]]
+        feedback.text=("Correct! " if index==correct else "Not quite. ") + explanation
+    for i in range(3):
+        answers.append(button("",partial(answer,i)))
+    content.add_widget(feedback)
+    def load_question():
+        q,options,_,_=questions[current[0]]
+        qlabel.text=f"Question {current[0]+1}/{len(questions)}: {q}"
+        for b,option in zip(answers,options):
+            b.text=option
+        feedback.text="Choose an answer."
+    def next_q(_button):
+        current[0]=(current[0]+1)%len(questions)
+        load_question()
+    button("Next question",next_q)
+    load_question()
+    content.add_widget(_wrapped_label(
+        "Independent STARCORE educational module. CERN links are public learning "
+        "resources; no CERN affiliation or hardware control is implied.", "14sp",body))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+_NVIDIA_LEARNING_LINKS = (
+    ("CUDA explained", "https://developer.nvidia.com/cuda/faq"),
+    ("CUDA-capable GPUs", "https://developer.nvidia.com/cuda/gpus"),
+    ("Jetson and robotics", "https://developer.nvidia.com/embedded-computing"),
+    ("JetPack software", "https://developer.nvidia.com/embedded/jetpack"),
+    ("llama.cpp Android guide", "https://github.com/ggml-org/llama.cpp/blob/master/docs/android.md"),
+)
+_NVIDIA_TOPICS = {
+    "CPU": "The central processing unit handles general instructions and many different tasks. Think of a small team of versatile workers.",
+    "GPU": "A graphics processing unit can perform many similar calculations at once. Think of a large team working on similar pieces of a picture or matrix.",
+    "CUDA": "NVIDIA's computing platform lets software execute parallel calculations on compatible NVIDIA GPUs. A normal Android phone with a non-NVIDIA GPU cannot run CUDA just by installing software.",
+    "Jetson": "A separate computer platform for local AI and robotics, combining an Arm CPU with NVIDIA GPU acceleration. JetPack provides its Linux-based software stack.",
+}
+
+
+def _nvidia_workload(parallel_pct, acceleration, overhead_ms, baseline_ms=1000):
+    """Illustrative Amdahl model, not benchmark data or a hardware prediction."""
+    if not 0 <= parallel_pct <= 100 or acceleration < 1 or overhead_ms < 0 or baseline_ms <= 0:
+        raise ValueError("Invalid workload assumptions")
+    fraction = parallel_pct/100
+    accelerated = baseline_ms*((1-fraction)+fraction/acceleration)+overhead_ms
+    return baseline_ms, accelerated, baseline_ms/accelerated
+
+
+def _nvidia_weight_memory(billions, bits):
+    """Ideal packed model-weight size in decimal GB, excluding all overhead."""
+    if billions <= 0 or bits <= 0:
+        raise ValueError("Positive model size and bit width required")
+    return billions*bits/8
+
+
+def _make_nvidia_lab_screen(go_back):
+    screen = Screen(name="nvidia_learning_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("NVIDIA & AI Computing Lab", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Offline learning | Hardware not required", "15sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(text):
+        content.add_widget(_wrapped_label(text,"18sp",accent,bold=True))
+    def button(text, callback, parent=content):
+        b=Button(text=text,size_hint_y=None,height=dp(48))
+        b.bind(on_release=callback)
+        parent.add_widget(b)
+        return b
+
+    heading("1. Learn the hardware")
+    lesson=_wrapped_label(_NVIDIA_TOPICS["CPU"],"16sp",body)
+    def choose(topic,_button):
+        lesson.text=topic+"\n"+_NVIDIA_TOPICS[topic]
+    for names in (("CPU","GPU"),("CUDA","Jetson")):
+        row=BoxLayout(spacing=dp(6),size_hint_y=None,height=dp(48))
+        for name in names:
+            button(name,partial(choose,name),row)
+        content.add_widget(row)
+    content.add_widget(lesson)
+    content.add_widget(_wrapped_label(
+        "Applications include image processing, AI, weather models and aerospace "
+        "simulation. Not every workload benefits from a GPU. No company partnership "
+        "or access to NVIDIA equipment is implied.", "15sp",body))
+
+    heading("2. Compare CPU and GPU workloads")
+    content.add_widget(_wrapped_label(
+        "Imagine the CPU takes one second. Adjust how much work can run in parallel, "
+        "how fast that portion runs, and the extra setup or transfer time. "
+        "This is an educational timing model, not a measurement of your phone.",
+        "15sp",body))
+    settings={}
+    chart_labels=[]
+    result=_wrapped_label("", "17sp",accent,bold=True)
+    ready=[False]
+    def update(*_):
+        if not ready[0]:
+            return
+        values={key:slider.value for key,(_,slider,_) in settings.items()}
+        for key,(label,slider,unit) in settings.items():
+            label.text=f"{key}: {slider.value:g}{unit}"
+        cpu,gpu,speed=_nvidia_workload(values["Parallel work"],values["Parallel acceleration"],values["Extra overhead"])
+        max_time=max(cpu,gpu)
+        for (name,label,bar),t in zip(chart_labels,(cpu,gpu)):
+            label.text=f"{name}: {t:.1f} ms"
+            bar.value=100*t/max_time
+        if abs(cpu-gpu)<1e-8:
+            comparison="Same modeled time"
+        elif gpu<cpu:
+            comparison=f"Modeled accelerated path is {speed:.2f}x faster"
+        else:
+            comparison=f"Modeled CPU path is {1/speed:.2f}x faster"
+        result.text=comparison
+    for title,lo,hi,value,step,unit in (
+        ("Parallel work",0,100,90,5,"%"),
+        ("Parallel acceleration",1,32,8,1,"x"),
+        ("Extra overhead",0,1000,50,25," ms"),
+    ):
+        label=_wrapped_label("","16sp",body)
+        slider=Slider(min=lo,max=hi,value=value,step=step,size_hint_y=None,height=dp(42))
+        settings[title]=(label,slider,unit)
+        slider.bind(value=update)
+        content.add_widget(label);content.add_widget(slider)
+    def scenario(values,_button):
+        ready[0]=False
+        try:
+            for key,val in zip(settings,values):
+                settings[key][1].value=val
+        finally:
+            ready[0]=True
+        update()
+    button("Image processing example",partial(scenario,(95,16,50)))
+    button("Mostly serial work example",partial(scenario,(10,8,150)))
+    for name in ("CPU only","Accelerated path"):
+        label=_wrapped_label("","16sp",body)
+        bar=ProgressBar(max=100,value=0,size_hint_y=None,height=dp(16))
+        chart_labels.append((name,label,bar))
+        content.add_widget(label);content.add_widget(bar)
+    content.add_widget(result)
+    content.add_widget(_wrapped_label(
+        "Advanced: accelerated time = CPU time x (serial fraction + parallel "
+        "fraction / acceleration) + overhead. Shorter bars mean less modeled time.",
+        "14sp",body))
+    ready[0]=True
+    update()
+
+    heading("3. Local AI model memory")
+    content.add_widget(_wrapped_label(
+        "Parameters are numbers learned by an AI model. Quantization stores these "
+        "numbers more compactly. Lower precision can reduce memory but may affect "
+        "quality. Estimate the ideal weight storage before choosing a model.",
+        "15sp",body))
+    model=Spinner(text="1.7 billion",values=("1.7 billion","3 billion","7 billion","13 billion"),
+                  size_hint_y=None,height=dp(48))
+    bits=Spinner(text="4 bits",values=("4 bits","8 bits","16 bits"),
+                 size_hint_y=None,height=dp(48))
+    content.add_widget(model);content.add_widget(bits)
+    model_result=_wrapped_label("", "16sp",accent,bold=True)
+    def memory(*_):
+        size=_nvidia_weight_memory(float(model.text.split()[0]),int(bits.text.split()[0]))
+        model_result.text=f"Ideal packed weights: {size:.2f} GB (decimal)"
+    model.bind(text=memory);bits.bind(text=memory)
+    content.add_widget(model_result)
+    memory()
+    content.add_widget(_wrapped_label(
+        "Real GGUF files include metadata, quantization scales and sometimes "
+        "mixed precision. Running a model also needs context/KV cache, compute "
+        "buffers and operating system memory. This is not a fit guarantee.",
+        "14sp",body))
+
+    heading("4. STARCORE on Android")
+    import os
+    import platform as host_platform
+    content.add_widget(_wrapped_label(
+        f"Device CPU architecture: {host_platform.machine() or 'Unknown'}\n"
+        f"Logical CPU count reported: {os.cpu_count() or 'Unknown'}\n"
+        "GPU and NPU support: not probed by this lab.", "16sp",body))
+    content.add_widget(_wrapped_label(
+        "Start with our existing Termux + llama.cpp CPU model. Measure actual "
+        "response speed before changing anything. Vulkan or other accelerators "
+        "may work on supported phones and builds, but compatibility must be "
+        "tested. CUDA requires compatible NVIDIA hardware and software. Jetson "
+        "would be a separate, optional device, not an Android upgrade.",
+        "15sp",body))
+
+    heading("5. Official developer resources")
+    status=_wrapped_label("Open an optional online guide.", "14sp",body)
+    def visit(url,_button):
+        status.text=(f"Opening:\n{url}" if _open_nvidia_resource(url)
+                     else f"Browser could not open. Visit manually:\n{url}")
+    for title,url in _NVIDIA_LEARNING_LINKS:
+        button(title,partial(visit,url))
+    content.add_widget(status)
+    heading("6. Quick revision")
+    question=_wrapped_label("Can an ordinary non-NVIDIA Android GPU run CUDA just by installing the toolkit?", "16sp",body)
+    feedback=_wrapped_label("Choose an answer.", "16sp",accent)
+    content.add_widget(question)
+    def answer(correct,_button):
+        feedback.text=("Correct! " if correct else "Not quite. ") + "CUDA needs compatible NVIDIA GPU hardware and drivers."
+    button("Yes",partial(answer,False))
+    button("No",partial(answer,True))
+    content.add_widget(feedback)
+    content.add_widget(_wrapped_label(
+        "Independent educational simulation. No GPU benchmark, CUDA installation "
+        "or hardware control is performed.", "14sp",body))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _open_nvidia_resource(url):
+    if url not in {link for _,link in _NVIDIA_LEARNING_LINKS}:
+        return False
+    return _open_learning_url(url)
+
+
+_MATHS_LESSONS = {
+    "Fractions & percentages": ("A fraction tells us how many parts of a whole we have. A percentage describes that fraction out of 100.",
+        ("Parts",0,12,3,1),("Whole",1,12,4,1)),
+    "Algebra": ("Algebra uses a letter for an unknown number. Keep an equation balanced by doing the same thing to both sides.",
+        ("Number added to x",0,30,5,1),("Total",0,60,12,1)),
+    "Geometry": ("Area measures the space inside a shape. Perimeter measures the distance around its edge.",
+        ("Rectangle length (m)",1,20,6,1),("Rectangle width (m)",1,20,4,1)),
+    "Scientific notation": ("Scientists write very large or very small numbers as a number between 1 and 10 multiplied by a power of ten.",
+        ("Coefficient",1,9,3,1),("Power of ten",-12,12,8,1)),
+    "Physics: speed": ("Speed is how much distance is travelled during each unit of time.",
+        ("Distance (m)",0,1000,100,10),("Time (s)",1,100,20,1)),
+    "Physics: acceleration": ("Average acceleration describes the rate at which velocity changes. A negative value means the signed velocity decreases.",
+        ("Change in velocity (m/s)",-100,100,20,5),("Time (s)",1,60,5,1)),
+    "Physics: force": ("Newton's second law connects mass, acceleration and net force. This is a simple one-dimensional model.",
+        ("Mass (kg)",1,100,10,1),("Acceleration (m/s squared)",-20,20,3,1)),
+    "Physics: kinetic energy": ("A moving object has kinetic energy. At everyday speeds, doubling its speed makes its kinetic energy four times larger.",
+        ("Mass (kg)",1,100,2,1),("Speed (m/s)",0,50,4,1)),
+    "Binary mathematics": ("Computers use binary digits (bits): 0 and 1. Each position stands for a power of two.",
+        ("Decimal number",0,255,13,1),None),
+}
+
+
+def _maths_worked(topic,a,b=0):
+    a,b=int(a),int(b)
+    if topic=="Fractions & percentages":
+        if b<=0:
+            raise ValueError("The whole must be positive")
+        from math import gcd
+        divisor=gcd(a,b)
+        return (f"{a}/{b} = {a/divisor:g}/{b/divisor:g}\n"
+                f"Step 1: {a} divide by {b} = {a/b:.6g}\n"
+                f"Step 2: {a/b:.6g} x 100 = {100*a/b:.6g}%\n"
+                "More than 100% means more than one whole.")
+    if topic=="Algebra":
+        return (f"x + {a} = {b}\n"
+                f"Subtract {a} from both sides: x = {b} - {a}\n"
+                f"Answer: x = {b-a}\nCheck: {b-a} + {a} = {b}")
+    if topic=="Geometry":
+        return (f"Area = {a} x {b} = {a*b} square metres\n"
+                f"Perimeter = 2 x ({a} + {b}) = {2*(a+b)} m\n"
+                f"Diagonal = square root of ({a} squared + {b} squared) = {hypot(a,b):.3f} m")
+    if topic=="Scientific notation":
+        return (f"{a} x 10^{b} = {a*10**b:.12f}".rstrip("0").rstrip(".")
+                + "\nPositive power: move the decimal right. Negative power: move it left."
+                if b<0 else f"{a} x 10^{b} = {a*10**b:,}\n"
+                "Positive power: move the decimal right. Zero power: multiply by 1.")
+    if topic=="Physics: speed":
+        if b<=0: raise ValueError("Time must be positive")
+        return f"Average speed = distance / time\n{a} / {b} = {a/b:.4g} m/s\nIn km/h: {a/b:.4g} x 3.6 = {a/b*3.6:.4g} km/h"
+    if topic=="Physics: acceleration":
+        if b<=0: raise ValueError("Time must be positive")
+        return f"Acceleration = velocity change / time\n{a} / {b} = {a/b:.4g} m/s squared"
+    if topic=="Physics: force":
+        return f"Net force = mass x acceleration\n{a} x {b} = {a*b} newtons (N)"
+    if topic=="Physics: kinetic energy":
+        return f"Energy = 0.5 x mass x speed squared\nSpeed squared: {b} x {b} = {b*b}\n0.5 x {a} x {b*b} = {0.5*a*b*b:g} joules (J)"
+    if topic=="Binary mathematics":
+        if not 0<=a<=255: raise ValueError("Use a number from 0 to 255")
+        digits=f"{a:08b}"
+        used=[str(2**i) for i in range(7,-1,-1) if a & (1<<i)]
+        return f"Decimal {a} = binary {digits}\nPlace values: 128 64 32 16 8 4 2 1\nAdd the active places: {' + '.join(used) or '0'} = {a}"
+    raise ValueError("Unknown topic")
+
+
+_MATHS_QUESTIONS = (
+    ("What is 1/2 as a percentage?",("25%","50%","100%"),1,"1 divided by 2 is 0.5. Multiply by 100."),
+    ("What is x if x + 7 = 10?",("3","17","7"),0,"Subtract 7 from both sides: x = 10 - 7."),
+    ("What is the area of a 4 m by 3 m rectangle?",("7 square m","14 square m","12 square m"),2,"Area = length x width = 4 x 3."),
+    ("What is 3 x 10^3?",("30","3000","300"),1,"10^3 = 1000. Multiply by 3."),
+    ("If you travel 100 m in 20 s, what is your average speed?",("5 m/s","20 m/s","2000 m/s"),0,"Speed = distance / time = 100 / 20."),
+    ("Velocity increases by 12 m/s in 3 s. Average acceleration?",("36 m/s squared","9 m/s squared","4 m/s squared"),2,"Acceleration = velocity change / time = 12 / 3."),
+    ("A 2 kg object accelerates at 3 m/s squared. Net force?",("6 N","5 N","1 N"),0,"Force = mass x acceleration = 2 x 3."),
+    ("A 2 kg object moves at 3 m/s. Kinetic energy?",("6 J","9 J","18 J"),1,"Energy = 0.5 x 2 x 3 x 3 = 9 J."),
+    ("What is binary 101 in decimal?",("3","101","5"),2,"Binary 101 = 4 + 0 + 1 = 5."),
+)
+
+
+def _make_maths_academy_screen(go_back):
+    screen=Screen(name="mathematics_academy")
+    panel=BoxLayout(orientation="vertical",padding=dp(16),spacing=dp(10))
+    accent=(0,0.875,1,1)
+    body=(0.89,0.92,0.96,1)
+    panel.add_widget(_wrapped_label("Mathematics Academy","22sp",accent,bold=True))
+    panel.add_widget(_wrapped_label(
+        "Learn at your own pace | No timer, no pressure","15sp",body))
+    scroll=ScrollView(do_scroll_x=False)
+    content=BoxLayout(orientation="vertical",spacing=dp(8),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    def heading(text):
+        content.add_widget(_wrapped_label(text,"18sp",accent,bold=True))
+    def button(text,callback,parent=content):
+        b=Button(text=text,size_hint_y=None,height=dp(48))
+        b.bind(on_release=callback)
+        parent.add_widget(b)
+        return b
+    heading("Learn and experiment")
+    content.add_widget(_wrapped_label(
+        "Pick a lesson. Read the idea, move the sliders and watch the worked "
+        "solution change. All calculations are offline.","16sp",body))
+    topic=Spinner(text="Fractions & percentages",values=tuple(_MATHS_LESSONS),
+                  size_hint_y=None,height=dp(48))
+    content.add_widget(topic)
+    explanation=_wrapped_label("","16sp",body)
+    content.add_widget(explanation)
+    controls=[]
+    updating=[True]
+    result=_wrapped_label("","17sp",accent,bold=True)
+    def refresh(*_):
+        if updating[0]:return
+        vals=[]
+        for group,label,slider,spec in controls:
+            if spec is not None:
+                label.text=f"{spec[0]}: {int(slider.value)}"
+                vals.append(int(slider.value))
+        result.text=_maths_worked(topic.text,*vals)
+    for _ in range(2):
+        group=BoxLayout(orientation="vertical",spacing=dp(4),size_hint_y=None)
+        group.bind(minimum_height=group.setter("height"))
+        label=_wrapped_label("","16sp",body)
+        slider=Slider(min=0,max=100,value=1,step=1,size_hint_y=None,height=dp(42))
+        slider.bind(value=refresh)
+        group.add_widget(label);group.add_widget(slider)
+        content.add_widget(group)
+        controls.append([group,label,slider,None])
+    def set_topic(*_):
+        updating[0]=True
+        try:
+            description,*specs=_MATHS_LESSONS[topic.text]
+            explanation.text=description
+            for control,spec in zip(controls,specs):
+                group,label,slider,_=control
+                control[3]=spec
+                if spec is None:
+                    group.opacity=0
+                    group.disabled=True
+                    if label.parent is group:group.remove_widget(label)
+                    if slider.parent is group:group.remove_widget(slider)
+                else:
+                    group.opacity=1
+                    group.disabled=False
+                    if label.parent is None:group.add_widget(label)
+                    if slider.parent is None:group.add_widget(slider)
+                    _,lo,hi,default,step=spec
+                    # Range assignment avoids crossing bounds when changing topic.
+                    slider.min=min(lo,slider.min)
+                    slider.max=max(hi,slider.max)
+                    slider.min=lo;slider.max=hi
+                    slider.step=step;slider.value=default
+        finally:
+            updating[0]=False
+        refresh()
+    topic.bind(text=set_topic)
+    content.add_widget(result)
+    button("Reset example",set_topic)
+    set_topic()
+    heading("Revision practice")
+    content.add_widget(_wrapped_label(
+        "Take your time. Use the hint if needed. You can try again as often "
+        "as you like; progress counts each question once.","15sp",body))
+    qlabel=_wrapped_label("","16sp",body)
+    feedback=_wrapped_label("","16sp",body)
+    progress=_wrapped_label("","16sp",accent,bold=True)
+    content.add_widget(progress)
+    content.add_widget(qlabel)
+    current=[0]
+    correct_ids=set()
+    answers=[]
+    def answer(index,_button):
+        _,_,correct,reason=_MATHS_QUESTIONS[current[0]]
+        if index==correct:
+            correct_ids.add(current[0])
+            feedback.text="Correct! "+reason
+        else:
+            feedback.text="Not quite. Try again. Hint: "+reason
+        progress.text=f"Mastered: {len(correct_ids)}/{len(_MATHS_QUESTIONS)}"
+        if len(correct_ids)==len(_MATHS_QUESTIONS):
+            progress.text+=" - Well done!"
+    for i in range(3):
+        answers.append(button("",partial(answer,i)))
+    content.add_widget(feedback)
+    def question():
+        q,options,_,_=_MATHS_QUESTIONS[current[0]]
+        qlabel.text=f"Question {current[0]+1}/{len(_MATHS_QUESTIONS)}: {q}"
+        for b,o in zip(answers,options):b.text=o
+        feedback.text="Choose an answer."
+        progress.text=f"Mastered: {len(correct_ids)}/{len(_MATHS_QUESTIONS)}"
+    def hint(_button):
+        feedback.text="Worked hint: "+_MATHS_QUESTIONS[current[0]][3]
+    def next_q(_button):
+        current[0]=(current[0]+1)%len(_MATHS_QUESTIONS)
+        question()
+    def reset_quiz(_button):
+        current[0]=0;correct_ids.clear();question()
+    button("Show worked hint",hint)
+    button("Next question",next_q)
+    button("Restart revision",reset_quiz)
+    question()
+    content.add_widget(_wrapped_label(
+        "Physics uses simplified classical models in these examples. Results "
+        "are for learning, not operational engineering.","14sp",body))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _spacetime_interval(seconds, light_seconds):
+    """Flat spacetime interval in seconds squared, using distance / c."""
+    return seconds ** 2 - light_seconds ** 2
+
+
+def _gravity_clock_ratio(radius_in_rs):
+    """Stationary clock outside an ideal nonrotating Schwarzschild mass."""
+    if radius_in_rs <= 1:
+        raise ValueError("A stationary clock must be outside the horizon.")
+    return sqrt(1 - 1 / radius_in_rs)
+
+
+def _make_spacetime_screen(go_back):
+    from math import pi, sin
+    from kivy.graphics import Color, Line
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="quantum_spacetime_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Quantum Spacetime Lab", "22sp", accent, bold=True))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(value):
+        content.add_widget(_wrapped_label(value, "19sp", accent, bold=True))
+
+    def lesson(value):
+        content.add_widget(_wrapped_label(value, "16sp", body))
+
+    def control(minimum, maximum, value, step):
+        label = _wrapped_label("", "16sp", body)
+        slider = Slider(min=minimum, max=maximum, value=value, step=step,
+                        size_hint_y=None, height=dp(44))
+        content.add_widget(label)
+        content.add_widget(slider)
+        return label, slider
+
+    lesson("Offline educational lab: relativity is experimentally tested; string "
+           "theory, parallel universes and traversable wormholes are not established.")
+    heading("1. Gravity and clocks")
+    lesson("A clock held stationary near a nonrotating spherical mass runs slower "
+           "than a clock very far away. Rs is the Schwarzschild radius.")
+    radius_label, radius = control(1.1, 20, 3, 0.1)
+    gravity_result = _wrapped_label("", "17sp", accent, bold=True)
+    content.add_widget(gravity_result)
+
+    def update_gravity(*_):
+        ratio = _gravity_clock_ratio(radius.value)
+        radius_label.text = f"Distance from centre: {radius.value:.1f} Rs"
+        gravity_result.text = (
+            f"Far-away clock: 1.00 hour\n"
+            f"Nearby clock: {ratio:.3f} hours ({60*ratio:.1f} minutes)\n"
+            f"Nearby clock rate: {100*ratio:.1f}%"
+        )
+    radius.bind(value=update_gravity)
+    update_gravity()
+    lesson("This idealised model assumes a stationary clock outside the horizon; "
+           "hovering close to a real black hole would require extreme acceleration.")
+
+    heading("2. Light cones and timelike curves")
+    lesson("In flat spacetime, a light cone separates events that light or a "
+           "slower signal can reach from events outside its reach. A massive "
+           "object follows a timelike path; light follows a lightlike path.")
+    distance_label, distance = control(0, 2, 0.6, 0.1)
+    cone = Widget(size_hint_y=None, height=dp(180))
+    content.add_widget(cone)
+    interval_result = _wrapped_label("", "17sp", accent, bold=True)
+    content.add_widget(interval_result)
+
+    def update_cone(*_):
+        xval = distance.value
+        interval = _spacetime_interval(1, xval)
+        distance_label.text = f"Separation: {xval:.1f} light-seconds in 1 second"
+        if abs(interval) < 1e-9:
+            description = "LIGHTLIKE: light can connect these events."
+        elif interval > 0:
+            description = f"TIMELIKE: possible at {xval*100:.0f}% of light speed.\nProper time: {sqrt(interval):.3f} seconds."
+        else:
+            description = "SPACELIKE: no signal at or below light speed can connect these events in this frame."
+        interval_result.text = f"Interval: {interval:.2f} seconds squared\n{description}"
+        cone.canvas.clear()
+        cx, cy = cone.center_x, cone.center_y
+        scale = min(cone.width / 4.6, cone.height / 2.5)
+        with cone.canvas:
+            Color(0.45, 0.52, 0.62, 1)
+            Line(points=[cx-2.2*scale, cy, cx+2.2*scale, cy], width=1)
+            Line(points=[cx, cy-1.1*scale, cx, cy+1.1*scale], width=1)
+            Color(1, 0.75, 0.25, 1)
+            Line(points=[cx-1.1*scale, cy-1.1*scale, cx+1.1*scale, cy+1.1*scale], width=1.5)
+            Line(points=[cx+1.1*scale, cy-1.1*scale, cx-1.1*scale, cy+1.1*scale], width=1.5)
+            Color(*(accent if interval >= -1e-9 else (1, 0.4, 0.4, 1)))
+            Line(points=[cx, cy, cx+xval*scale, cy+scale], width=2.3)
+            Line(circle=(cx+xval*scale, cy+scale, dp(4)), width=1.5)
+    distance.bind(value=update_cone)
+    cone.bind(pos=update_cone, size=update_cone)
+    update_cone()
+    lesson("Diagram: vertical axis = time; horizontal axis = distance in light-seconds. "
+           "Gold diagonals = light paths. The coloured segment connects the starting event to the chosen event.")
+    heading("Closed timelike curves")
+    lesson("A closed timelike curve is a hypothetical path through spacetime "
+           "that returns to its own starting event while local time moves forward. "
+           "Certain solutions of Einstein's equations contain such curves, but no "
+           "physical example or method of constructing one has been verified. "
+           "Ordinary time dilation does not allow travel into the past.")
+
+    heading("3. Vibrating strings")
+    lesson("Imagine the harmonics of a cello string. String theory proposes that "
+           "different quantum string states could correspond to different particles. "
+           "The simple standing wave below is an analogy, not a calculation of quantum strings.")
+    mode_label, mode = control(1, 6, 1, 1)
+    wave = Widget(size_hint_y=None, height=dp(115))
+    content.add_widget(wave)
+
+    def update_wave(*_):
+        n = int(mode.value)
+        mode_label.text = f"Classical harmonic: {n} (relative frequency {n} x fundamental)"
+        wave.canvas.clear()
+        x0, y0 = wave.x + dp(8), wave.center_y
+        length = max(1, wave.width - dp(16))
+        amplitude = wave.height * 0.36
+        points = []
+        for i in range(121):
+            t = i / 120
+            points.extend((x0 + t*length, y0 + amplitude*sin(n*pi*t)))
+        with wave.canvas:
+            Color(0.45, 0.52, 0.62, 1)
+            Line(points=[x0, y0, x0+length, y0], width=1)
+            Color(*accent)
+            Line(points=points, width=2)
+    mode.bind(value=update_wave)
+    wave.bind(pos=update_wave, size=update_wave)
+    update_wave()
+
+    heading("4. Extra dimensions and parallel universes")
+    lesson("Superstring models use 10 spacetime dimensions: 3 familiar spatial "
+           "dimensions, 1 time dimension and 6 additional spatial dimensions. "
+           "Different mathematical ways of arranging the extra dimensions can "
+           "lead to different low-energy physics.")
+    lesson("The string landscape contains many possible mathematical solutions. "
+           "Some cosmological proposals connect these to a multiverse, but solutions "
+           "are not evidence that other universes physically exist. No parallel "
+           "universe or communication with one has been demonstrated.")
+    heading("5. Wormholes")
+    lesson("Wormholes are hypothetical connections between spacetime regions. "
+           "Mathematical models do not show that a traversable wormhole exists in "
+           "nature or that it can be built. This is an open research question.")
+
+    heading("Knowledge check")
+    feedback = _wrapped_label("Choose the scientifically supported statement.", "16sp", body)
+    for choice, message in (
+        ("Time dilation is measured", "Correct. Clock experiments and particle measurements confirm time dilation."),
+        ("String theory proves parallel universes", "Not established. Mathematical possibilities are not experimental proof."),
+        ("Timelike curves prove past travel", "Not established. Closed timelike curves occur in certain mathematical models, not demonstrated machines."),
+    ):
+        button = Button(text=choice, size_hint_y=None, height=dp(52))
+        button.bind(on_release=lambda _button, msg=message: setattr(feedback, "text", msg))
+        content.add_widget(button)
+    content.add_widget(feedback)
+    lesson("Further reading: Einstein Online (Max Planck Institute for Gravitational "
+           "Physics); Caltech string theory research; NASA Cosmicopia on wormholes. "
+           "For velocity-based clock comparisons, open the existing Time Dilation Lab.")
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
     ("Spacecraft Command Centre", "spacecraft_command_centre", _make_command_centre_screen),
     ("Mini Stargate", "mini_stargate", _make_stargate_screen),
     ("Time Dilation Lab", "time_dilation_lab", _make_time_dilation_screen),
+    ("Quantum Spacetime Lab", "quantum_spacetime_lab", _make_spacetime_screen),
     ("Neuralink Simulator", "neuralink_simulator", _make_neuralink_screen),
     ("ATLAS9 Cryogenics", "atlas9_cryogenics", _make_cryogenics_screen),
     ("Spacecraft Life Support", "spacecraft_life_support", _make_life_support_screen),
@@ -2308,6 +3128,9 @@ def make_future_developments_screen(go_back):
     other_lessons = (
         ("Smart Home", "smart_home_lab", _make_smart_home_screen),
         ("Quantum Computing Lab", "quantum_computing_lab", _make_quantum_lab_screen),
+        ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
+        ("NVIDIA & AI Computing Lab", "nvidia_learning_lab", _make_nvidia_lab_screen),
+        ("Mathematics Academy", "mathematics_academy", _make_maths_academy_screen),
         ("TeraFab Simulator", "terafab_simulator", _make_terafab_screen),
     ) + tuple(
         lesson for lesson in LESSONS if lesson[1] == "neuralink_simulator")
