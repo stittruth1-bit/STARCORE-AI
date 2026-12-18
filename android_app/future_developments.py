@@ -57,6 +57,9 @@ ROADMAP = (
          "and see how the ship handles a loss of robot or Earth communications."),
         ("ATLAS9 Capsule", "Compare supplies saved with the extra equipment, "
          "electricity and crew time a torpor pod would use."),
+        ("Super Heavy Booster 24", "Study the V3 first-stage booster, its Florida "
+         "launch infrastructure, stage separation and reusable rocket recovery "
+         "through an offline classroom mission."),
         ("ATLAS learning missions", "Expand the orbit calculator into lessons on "
          "satellites, lunar missions and asteroid observation."),
         ("Antimatter and particle physics", "Create educational lessons on CERN, "
@@ -1684,7 +1687,123 @@ def _make_live_mission_screen(go_back):
     return screen
 
 
+def _booster24_result(checks):
+    """Classroom progress only; not a real flight readiness assessment."""
+    return sum(bool(value) for value in checks)
+
+
+def _make_booster24_screen(go_back):
+    screen = Screen(name="super_heavy_booster_24")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label(
+        "Super Heavy Booster 24", "22sp", accent, bold=True))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Booster 24 is a V3 Super Heavy first stage for SpaceX Starship. "
+        "On 17 December 2026, SpaceReporting reported that B24 had been moved "
+        "onto the launch pad at Kennedy Space Center's Launch Complex 39A, "
+        "Florida, ahead of testing. This is a dated report, not live telemetry.",
+        "16sp", body))
+    content.add_widget(_wrapped_label(
+        "What the booster does", "18sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "Super Heavy lifts the Starship upper stage. The V3 design uses "
+        "Raptor 3 engines and liquid methane and oxygen. The stages separate "
+        "during flight; Starship continues its mission while the booster is "
+        "designed to return for recovery and reuse.",
+        "16sp", body))
+    content.add_widget(_wrapped_label(
+        "Classroom mission: learn the four phases", "18sp", accent, bold=True))
+    content.add_widget(_wrapped_label(
+        "Explore each lesson in any order, then open the mission summary. "
+        "The buttons mark lesson completion, not real vehicle checks.",
+        "16sp", body))
+
+    phases = (
+        ("Ground testing", "Engineers examine the vehicle and ground systems "
+         "before a flight. A test result is not a guarantee of launch readiness."),
+        ("Ascent", "The large first stage supplies the lift needed to carry "
+         "the upper stage away from Earth."),
+        ("Stage separation", "The booster and upper stage separate so that "
+         "the upper stage can continue independently."),
+        ("Recovery and reuse", "Reusable boosters aim to return safely for "
+         "inspection. Reuse can reduce the need to manufacture new stages."),
+    )
+    checks = [False] * len(phases)
+    buttons = []
+    detail = _wrapped_label("Choose a lesson above.", "16sp", body)
+    progress_label = _wrapped_label("", "17sp", accent, bold=True)
+    progress = ProgressBar(max=len(phases), value=0, size_hint_y=None, height=dp(16))
+    summary = _wrapped_label("", "16sp", body)
+
+    def refresh():
+        count = _booster24_result(checks)
+        progress.value = count
+        progress_label.text = f"Lessons explored: {count}/{len(phases)}"
+        for i, button in enumerate(buttons):
+            button.text = ("DONE - " if checks[i] else "Explore ") + phases[i][0]
+
+    def explore(index, _button):
+        checks[index] = True
+        detail.text = phases[index][0] + "\n" + phases[index][1]
+        summary.text = ""
+        refresh()
+
+    def show_summary(_button):
+        count = _booster24_result(checks)
+        if count == len(phases):
+            summary.text = ("Lesson complete! Super Heavy is the first stage, "
+                            "Starship is the upper stage, and recovery enables reuse. "
+                            "No actual launch or landing was simulated or commanded.")
+        else:
+            summary.text = f"Explore the remaining {len(phases) - count} lessons to finish."
+
+    def reset(_button):
+        checks[:] = [False] * len(phases)
+        detail.text = "Choose a lesson above."
+        summary.text = ""
+        refresh()
+
+    for i, (title, _) in enumerate(phases):
+        button = Button(text=title, size_hint_y=None, height=dp(48))
+        button.bind(on_release=partial(explore, i))
+        buttons.append(button)
+        content.add_widget(button)
+    for widget in (detail, progress_label, progress):
+        content.add_widget(widget)
+    for title, callback in (("Mission summary", show_summary), ("Reset lesson", reset)):
+        button = Button(text=title, size_hint_y=None, height=dp(48))
+        button.bind(on_release=callback)
+        content.add_widget(button)
+    content.add_widget(summary)
+    content.add_widget(_wrapped_label(
+        "Sources (offline references): SpaceX, Starship's Twelfth Flight Test "
+        "(22 May 2026), spacex.com/launches/starship-flight-12/; "
+        "SpaceReporting, 'SpaceX places first Starship booster on Florida launch "
+        "pad ahead of testing' (17 December 2026); Next Spaceflight, Booster 24 "
+        "hardware profile. Flight plans and vehicle status can change.",
+        "14sp", body))
+    content.add_widget(_wrapped_label(
+        "EDUCATIONAL ONLY - No live telemetry, flight control, launch "
+        "authorisation or prediction of actual launch readiness.",
+        "14sp", body))
+    refresh()
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
+    ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
     ("Spacecraft Command Centre", "spacecraft_command_centre", _make_command_centre_screen),
     ("Mini Stargate", "mini_stargate", _make_stargate_screen),
