@@ -19,8 +19,8 @@ ROADMAP = (
     ("Android and offline AI", (
         ("Local Qwen assistant", "Simpler Termux and llama.cpp setup, model health checks, "
          "and controls for reply length and speed on Android."),
-        ("NVIDIA and quantum computing", "Explore CUDA and Jetson where separate hardware "
-         "is available, Android acceleration on the phone, and quantum computing demos."),
+        ("NVIDIA acceleration", "Explore CUDA and Jetson where separate hardware "
+         "is available, and Android acceleration on the phone."),
         ("ULTRON series", "Continue the naming sequence from ULTRON5. Later ideas cover "
          "module coordination, asteroid awareness and scientific discovery."),
         ("Doomsday Vault", "Explore offline backups and recovery copies for STARCORE, "
@@ -47,8 +47,8 @@ ROADMAP = (
          "data, ISS and Starlink passes, and satellite orbits."),
         ("ATLAS learning missions", "Expand the orbit calculator into lessons on "
          "satellites, ISS pass prediction, lunar missions and asteroid observation."),
-        ("Antimatter and particle physics", "Create educational lessons on CERN, "
-         "particle physics and speculative space propulsion."),
+        ("Antimatter propulsion concepts", "Explore theoretical spacecraft propulsion, "
+         "its energy and engineering constraints, separately from basic particle physics."),
     )),
     ("Energy, transport and materials", (
         ("Fusion Power Station", "Explore China’s fusion magnet research, "
@@ -1982,6 +1982,456 @@ def _make_smart_home_screen(go_back):
     return screen
 
 
+class _QuantumLab:
+    """Ideal two-qubit state-vector simulator. q0 is the leftmost bit."""
+
+    def __init__(self):
+        self.gates = []
+        self.state = [1+0j, 0j, 0j, 0j]
+
+    def _apply(self, gate, q=0):
+        if q not in (0, 1):
+            raise ValueError("Select qubit 0 or 1")
+        mask = 2 >> q
+        if gate == "CNOT":
+            other = 2 >> (1-q)
+            result = [0j]*4
+            for i, a in enumerate(self.state):
+                result[i ^ other if i & mask else i] = a
+            self.state = result
+            return
+        h = 1/sqrt(2)
+        matrices = {
+            "X": (0, 1, 1, 0),
+            "Y": (0, -1j, 1j, 0),
+            "Z": (1, 0, 0, -1),
+            "H": (h, h, h, -h),
+            "S": (1, 0, 0, 1j),
+            "T": (1, 0, 0, complex(h, h)),
+        }
+        a,b,c,d = matrices[gate]
+        for i in range(4):
+            if not i & mask:
+                j = i | mask
+                x,y = self.state[i], self.state[j]
+                self.state[i], self.state[j] = a*x+b*y, c*x+d*y
+
+    def add(self, gate, q=0):
+        if len(self.gates) >= 64:
+            return False
+        self._apply(gate, q)
+        self.gates.append((gate, q))
+        return True
+
+    def undo(self):
+        if self.gates:
+            self.gates.pop()
+            self.state = [1+0j, 0j, 0j, 0j]
+            for gate,q in self.gates:
+                self._apply(gate,q)
+
+    def probabilities(self):
+        p = [abs(a)**2 for a in self.state]
+        total = sum(p)
+        return [x/total for x in p]
+
+    def concurrence(self):
+        a,b,c,d = self.state
+        return min(1.0, 2*abs(a*d-b*c))
+
+    def sample(self, shots, rng=None):
+        from random import Random
+        rng = rng if rng is not None else Random()
+        counts = [0]*4
+        p = self.probabilities()
+        for i in rng.choices(range(4), weights=p, k=shots):
+            counts[i] += 1
+        return counts
+
+
+def _make_quantum_lab_screen(go_back):
+    screen = Screen(name="quantum_computing_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Quantum Computing Lab", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label(
+        "Offline two-qubit simulator | Ideal, noise-free model", "15sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    lab = _QuantumLab()
+    def heading(text):
+        content.add_widget(_wrapped_label(text, "18sp", accent, bold=True))
+    def button(text, callback, parent=content):
+        b = Button(text=text, size_hint_y=None, height=dp(48))
+        b.bind(on_release=callback)
+        parent.add_widget(b)
+        return b
+
+    heading("Start an experiment")
+    content.add_widget(_wrapped_label(
+        "A classical bit is 0 or 1. A qubit has a quantum state described by "
+        "amplitudes, which determine the probabilities of measurement. "
+        "Choose a guided experiment or build your own circuit.", "16sp", body))
+    info = _wrapped_label("Both qubits start in state 00.", "16sp", body)
+    def preset(name, _button):
+        lab.__init__()
+        if name == "Superposition":
+            lab.add("H",0)
+            info.text = "H on q0: outcomes 00 and 10 are equally likely."
+        elif name == "Bell pair":
+            lab.add("H",0); lab.add("CNOT",0)
+            info.text = "H then CNOT: an entangled Bell pair. Only 00 and 11 appear."
+        else:
+            lab.add("H",0); lab.add("Z",0); lab.add("H",0)
+            info.text = "H-Z-H: phase interference makes q0 measure 1 with certainty."
+        refresh()
+    for name in ("Superposition", "Bell pair", "Phase interference"):
+        button(name, partial(preset, name))
+    content.add_widget(info)
+
+    heading("Build a circuit")
+    content.add_widget(_wrapped_label("Choose the target qubit (or CNOT control). q0 is the left bit.", "15sp", body))
+    qubit = Spinner(text="Qubit 0", values=("Qubit 0","Qubit 1"),
+                    size_hint_y=None, height=dp(48))
+    content.add_widget(qubit)
+    descriptions = {
+        "H": "Hadamard mixes the 0 and 1 amplitudes.",
+        "X": "X swaps 0 and 1.",
+        "Y": "Y swaps amplitudes with imaginary phase factors.",
+        "Z": "Z changes the phase of state 1 by 180 degrees.",
+        "S": "S rotates the phase of state 1 by 90 degrees.",
+        "T": "T rotates the phase of state 1 by 45 degrees.",
+        "CNOT": "CNOT flips the other qubit when the selected control is 1.",
+    }
+    gate_note = _wrapped_label("Select a gate to see what it does.", "15sp", body)
+    def add_gate(gate, _button):
+        q = int(qubit.text[-1])
+        if lab.add(gate,q):
+            gate_note.text = descriptions[gate]
+            info.text = "Custom circuit"
+            refresh()
+        else:
+            gate_note.text = "64-gate limit reached. Undo or reset."
+    for group in (("H","X","Y","Z"),("S","T","CNOT")):
+        row = BoxLayout(spacing=dp(6), size_hint_y=None, height=dp(48))
+        for name in group:
+            button(name, partial(add_gate, name), row)
+        content.add_widget(row)
+    content.add_widget(gate_note)
+    def undo(_button):
+        lab.undo()
+        info.text = "Last gate removed (if present)."
+        refresh()
+    def reset(_button):
+        lab.__init__()
+        qubit.text = "Qubit 0"
+        info.text = "Both qubits start in state 00."
+        gate_note.text = "Select a gate to see what it does."
+        refresh()
+    row = BoxLayout(spacing=dp(6), size_hint_y=None, height=dp(48))
+    button("Undo gate",undo,row)
+    button("Reset",reset,row)
+    content.add_widget(row)
+    circuit = _wrapped_label("", "15sp", body)
+    content.add_widget(circuit)
+
+    heading("Measurement probabilities")
+    probabilities = []
+    for outcome in ("00","01","10","11"):
+        label = _wrapped_label("", "16sp", body)
+        bar = ProgressBar(max=100, value=0, size_hint_y=None,height=dp(16))
+        probabilities.append((outcome,label,bar))
+        content.add_widget(label)
+        content.add_widget(bar)
+    entanglement = _wrapped_label("", "16sp", accent, bold=True)
+    content.add_widget(entanglement)
+    content.add_widget(_wrapped_label(
+        "Entanglement is calculated from the pure two-qubit state: "
+        "0 means separable, 1 means maximally entangled. Correlation does "
+        "not permit faster-than-light communication.", "15sp", body))
+
+    heading("Virtual measurements")
+    content.add_widget(_wrapped_label(
+        "Each shot prepares the same circuit from 00, then measures both "
+        "qubits. Repeated shots vary randomly. The circuit itself is unchanged.", "15sp", body))
+    measured = _wrapped_label("", "16sp", body)
+    def sample(shots, _button):
+        counts = lab.sample(shots)
+        measured.text = f"{shots} shots:\n" + "\n".join(
+            f"{i:02b}: {count} ({100*count/shots:.1f}%)"
+            for i,count in enumerate(counts))
+    button("Run 100 shots", partial(sample,100))
+    button("Run 1000 shots", partial(sample,1000))
+    content.add_widget(measured)
+    heading("State amplitudes (advanced)")
+    amplitudes = _wrapped_label("", "15sp", body)
+    content.add_widget(amplitudes)
+    content.add_widget(_wrapped_label(
+        "Amplitudes include real and imaginary components. Their squared "
+        "magnitudes give the displayed probabilities. Phase affects interference.", "15sp", body))
+    content.add_widget(_wrapped_label(
+        "Further learning: IBM Quantum Learning - Basics of quantum information. "
+        "quantum.cloud.ibm.com/learning. This is a classical simulation, not access to a quantum processor.",
+        "14sp",body))
+
+    def refresh():
+        names = [f"{g}(q{q}->q{1-q})" if g=="CNOT" else f"{g}(q{q})"
+                 for g,q in lab.gates]
+        circuit.text = f"Circuit ({len(names)}/64 gates): " + (" > ".join(names) if names else "00 (no gates)")
+        for (outcome,label,bar),p in zip(probabilities,lab.probabilities()):
+            label.text = f"State {outcome}: {p*100:.1f}%"
+            bar.value = p*100
+        entanglement.text = f"Entanglement (concurrence): {lab.concurrence():.3f}"
+        amplitudes.text = "\n".join(f"{i:02b}: {a.real:+.4f} {a.imag:+.4f}i"
+                                    for i,a in enumerate(lab.state))
+        measured.text = "Run shots to compare results with the probabilities."
+
+    refresh()
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+_PARTICLE_ELEMENTS = ("Hydrogen", "Helium", "Lithium", "Beryllium", "Boron",
+                      "Carbon", "Nitrogen", "Oxygen", "Fluorine", "Neon")
+_PARTICLE_QUARKS = {
+    "Proton": (("up", 2), ("up", 2), ("down", -1)),
+    "Neutron": (("up", 2), ("down", -1), ("down", -1)),
+    "Antiproton": (("anti-up", -2), ("anti-up", -2), ("anti-down", 1)),
+    "Antineutron": (("anti-up", -2), ("anti-down", 1), ("anti-down", 1)),
+}
+_PARTICLE_LESSONS = {
+    "Proton": "Positive charge (+1). Protons in the nucleus determine which element an atom belongs to. A proton is made of quarks and gluons; its valence quarks are up, up, down.",
+    "Neutron": "No net electric charge. Most atomic nuclei contain neutrons. A neutron is made of quarks and gluons; its valence quarks are up, down, down.",
+    "Electron": "Negative charge (-1). Electrons occupy quantum states around nuclei, not tiny planetary orbits. An electron is an elementary particle called a lepton, not a collection of quarks.",
+    "Quarks": "Elementary matter particles. Six types are known: up, down, charm, strange, top and bottom. Up and down quarks are the valence quarks in ordinary protons and neutrons. Gluons mediate the strong interaction that binds quarks.",
+}
+_PARTICLE_CERN_LINKS = (
+    ("CERN: Subatomic particles", "https://home.cern/science/physics/subatomic-particles/"),
+    ("CERN: The Standard Model", "https://home.cern/science/physics/standard-model/"),
+    ("CERN: Antimatter", "https://home.cern/science/physics/antimatter/"),
+    ("CERN: Large Hadron Collider", "https://home.cern/science/accelerators/large-hadron-collider/"),
+)
+
+
+def _particle_atom(protons, neutrons, electrons):
+    if not 1 <= protons <= len(_PARTICLE_ELEMENTS) or min(neutrons, electrons) < 0:
+        raise ValueError("Atom builder supports elements 1-10 and non-negative particle counts")
+    return _PARTICLE_ELEMENTS[protons-1], protons+neutrons, protons-electrons
+
+
+def _particle_charge(name):
+    return sum(charge for _, charge in _PARTICLE_QUARKS[name]) / 3
+
+
+def _open_particle_cern(url):
+    """Open only the lab's explicitly listed official HTTPS resources."""
+    if url not in {link for _, link in _PARTICLE_CERN_LINKS}:
+        return False
+    try:
+        from kivy.utils import platform
+        if platform == "android":
+            from jnius import autoclass
+            activity = autoclass("org.kivy.android.PythonActivity").mActivity
+            Intent = autoclass("android.content.Intent")
+            Uri = autoclass("android.net.Uri")
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+            return True
+        import webbrowser
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
+
+
+def _make_particle_physics_screen(go_back):
+    screen = Screen(name="particle_physics_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Particle Physics Lab", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label(
+        "Learn offline | Optional CERN reading links", "15sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(text):
+        content.add_widget(_wrapped_label(text, "18sp", accent, bold=True))
+    def button(text, callback, parent=content):
+        b = Button(text=text, size_hint_y=None, height=dp(48))
+        b.bind(on_release=callback)
+        parent.add_widget(b)
+        return b
+
+    heading("1. What is matter made of?")
+    content.add_widget(_wrapped_label(
+        "Ordinary matter around us contains atoms. A typical atom has a nucleus "
+        "of protons and neutrons surrounded by electrons. Hydrogen-1 is an "
+        "exception: its nucleus has just one proton and no neutrons.", "16sp", body))
+    lesson = _wrapped_label(_PARTICLE_LESSONS["Proton"], "16sp", body)
+    def choose_lesson(name, _button):
+        lesson.text = name + "\n" + _PARTICLE_LESSONS[name]
+    for names in (("Proton","Neutron"),("Electron","Quarks")):
+        row = BoxLayout(spacing=dp(6), size_hint_y=None,height=dp(48))
+        for name in names:
+            button(name,partial(choose_lesson,name),row)
+        content.add_widget(row)
+    content.add_widget(lesson)
+
+    heading("2. Build an atom")
+    content.add_widget(_wrapped_label(
+        "Change the proton, neutron and electron counts. See how the element, "
+        "mass number and overall electric charge change.", "15sp", body))
+    controls = {}
+    summary = _wrapped_label("", "17sp", accent, bold=True)
+    updating = [False]
+    def refresh_atom(*_):
+        if updating[0]:
+            return
+        p,n,e = [int(controls[k][1].value) for k in ("Protons","Neutrons","Electrons")]
+        for name,(label,slider) in controls.items():
+            label.text = f"{name}: {int(slider.value)}"
+        element,mass,charge = _particle_atom(p,n,e)
+        kind = "neutral atom" if charge==0 else "positive ion" if charge>0 else "negative ion"
+        summary.text = (f"{element}-{mass} | {kind}\n"
+                        f"Atomic number: {p} | Mass number: {mass}\n"
+                        f"Electric charge: {charge:+d} e (elementary charge units)")
+    for name,low,high,value in (("Protons",1,10,1),("Neutrons",0,20,0),("Electrons",0,12,1)):
+        label = _wrapped_label("", "16sp", body)
+        slider = Slider(min=low,max=high,value=value,step=1,size_hint_y=None,height=dp(42))
+        controls[name]=(label,slider)
+        slider.bind(value=refresh_atom)
+        content.add_widget(label); content.add_widget(slider)
+    def atom_preset(counts,_button):
+        updating[0]=True
+        try:
+            for key,value in zip(("Protons","Neutrons","Electrons"),counts):
+                controls[key][1].value=value
+        finally:
+            updating[0]=False
+        refresh_atom()
+    for name,counts in (("Hydrogen-1",(1,0,1)),("Helium-4",(2,2,2)),("Carbon-12",(6,6,6))):
+        button(name,partial(atom_preset,counts))
+    content.add_widget(summary)
+    content.add_widget(_wrapped_label(
+        "This builder counts particles only. Some settings describe unstable "
+        "or unbound combinations that cannot exist as durable atoms.", "14sp", body))
+    refresh_atom()
+
+    heading("3. Inside the nucleus: quarks")
+    content.add_widget(_wrapped_label(
+        "Quark electric charges are fractions of the elementary charge e. "
+        "Up = +2/3 e; down = -1/3 e. Antiquarks have opposite charges.", "16sp", body))
+    quark_detail = _wrapped_label("", "16sp", body)
+    def show_quarks(name,_button=None):
+        pieces = _PARTICLE_QUARKS[name]
+        formula = " + ".join(f"({charge:+d}/3)" for _,charge in pieces)
+        quark_detail.text = (name + ": " + ", ".join(q for q,_ in pieces) +
+                             f"\nCharge: {formula} = {_particle_charge(name):+g} e")
+    for names in (("Proton","Neutron"),("Antiproton","Antineutron")):
+        row = BoxLayout(spacing=dp(6),size_hint_y=None,height=dp(48))
+        for name in names:
+            button(name,partial(show_quarks,name),row)
+        content.add_widget(row)
+    content.add_widget(quark_detail)
+    content.add_widget(_wrapped_label(
+        "These are valence quark diagrams, a simplified description. Protons "
+        "and neutrons also contain gluons and changing quark-antiquark contributions.", "14sp", body))
+    show_quarks("Proton")
+
+    heading("4. What is antimatter?")
+    content.add_widget(_wrapped_label(
+        "A particle and its antiparticle have equal mass, but opposite electric "
+        "charge if charged and opposite relevant quantum numbers. "
+        "The electron's antiparticle is a positron. An antihydrogen atom has an "
+        "antiproton and a positron. It is electrically neutral, just like hydrogen.", "16sp", body))
+    pair = Spinner(text="Electron + positron",values=("Electron + positron",
+                  "Proton + antiproton","Neutron + antineutron","Electron + proton"),
+                  size_hint_y=None,height=dp(48))
+    content.add_widget(pair)
+    pair_result = _wrapped_label("Select a pair and run the thought experiment.", "16sp", body)
+    def examine_pair(_button):
+        explanations = {
+            "Electron + positron": "Matching particle and antiparticle. They can annihilate, for example into photons, conserving energy and momentum.",
+            "Proton + antiproton": "Matching composite particle and antiparticle. Annihilation can produce other particles, often mesons, which may then decay.",
+            "Neutron + antineutron": "Both have zero electric charge, but they are particle and antiparticle. Their annihilation can create other particles.",
+            "Electron + proton": "Ordinary matter, not a particle-antiparticle pair. They may bind to form hydrogen under suitable conditions.",
+        }
+        pair_result.text = explanations[pair.text]
+    button("Examine particle pair",examine_pair)
+    content.add_widget(pair_result)
+    content.add_widget(_wrapped_label(
+        "Annihilation transforms the initial particles into other particles or "
+        "radiation; energy and momentum are conserved. Antimatter is real, "
+        "but producing and storing it is extremely challenging. It is not a "
+        "ready-made energy source or proven spacecraft fuel.", "15sp", body))
+
+    heading("5. Explore CERN")
+    content.add_widget(_wrapped_label(
+        "CERN researchers use accelerators and detectors to investigate "
+        "fundamental particles. The Large Hadron Collider collides energetic "
+        "particles, helping scientists study matter and its interactions. "
+        "CERN also investigates why the observable universe contains far more "
+        "matter than antimatter.", "16sp",body))
+    link_status = _wrapped_label("Official CERN links open externally and need internet access.", "14sp",body)
+    def visit(url,_button):
+        link_status.text = (f"Opening official CERN resource:\n{url}" if _open_particle_cern(url)
+                            else f"Browser could not open. Visit manually:\n{url}")
+    for title,url in _PARTICLE_CERN_LINKS:
+        button(title,partial(visit,url))
+    content.add_widget(link_status)
+
+    heading("6. Check your understanding")
+    questions = (
+        ("Which particle decides the chemical element?",("Electron","Proton","Neutron"),1,
+         "The number of protons is the atomic number."),
+        ("What is an electron's antiparticle?",("Positron","Antiproton","Neutron"),0,
+         "A positron has the electron's mass and opposite electric charge."),
+        ("What is the total electric charge of a neutron?",("+1 e","-1 e","0 e"),2,
+         "The valence quark charges add to zero."),
+        ("Which of these is elementary?",("Atom","Proton","Electron"),2,
+         "Electrons are leptons; protons and atoms are composite."),
+    )
+    current = [0]
+    qlabel = _wrapped_label("", "16sp",body)
+    content.add_widget(qlabel)
+    feedback = _wrapped_label("", "16sp",accent)
+    answers = []
+    def answer(index,_button):
+        question,options,correct,explanation=questions[current[0]]
+        feedback.text=("Correct! " if index==correct else "Not quite. ") + explanation
+    for i in range(3):
+        answers.append(button("",partial(answer,i)))
+    content.add_widget(feedback)
+    def load_question():
+        q,options,_,_=questions[current[0]]
+        qlabel.text=f"Question {current[0]+1}/{len(questions)}: {q}"
+        for b,option in zip(answers,options):
+            b.text=option
+        feedback.text="Choose an answer."
+    def next_q(_button):
+        current[0]=(current[0]+1)%len(questions)
+        load_question()
+    button("Next question",next_q)
+    load_question()
+    content.add_widget(_wrapped_label(
+        "Independent STARCORE educational module. CERN links are public learning "
+        "resources; no CERN affiliation or hardware control is implied.", "14sp",body))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -2091,6 +2541,8 @@ def make_future_developments_screen(go_back):
                           if lesson[1] != "neuralink_simulator")
     other_lessons = (
         ("Smart Home", "smart_home_lab", _make_smart_home_screen),
+        ("Quantum Computing Lab", "quantum_computing_lab", _make_quantum_lab_screen),
+        ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
         ("TeraFab Simulator", "terafab_simulator", _make_terafab_screen),
     ) + tuple(
         lesson for lesson in LESSONS if lesson[1] == "neuralink_simulator")
