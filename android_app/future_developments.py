@@ -2843,12 +2843,472 @@ def _make_maths_academy_screen(go_back):
     return screen
 
 
+def _spacetime_interval(seconds, light_seconds):
+    """Flat spacetime interval in seconds squared, using distance / c."""
+    return seconds ** 2 - light_seconds ** 2
+
+
+def _gravity_clock_ratio(radius_in_rs):
+    """Stationary clock outside an ideal nonrotating Schwarzschild mass."""
+    if radius_in_rs <= 1:
+        raise ValueError("A stationary clock must be outside the horizon.")
+    return sqrt(1 - 1 / radius_in_rs)
+
+
+def _hawking_temperature(solar_masses):
+    """Ideal Schwarzschild black-hole temperature at infinity in kelvin."""
+    if solar_masses <= 0:
+        raise ValueError("Mass must be positive.")
+    return 6.17e-8 / solar_masses
+
+
+def _make_spacetime_screen(go_back):
+    from math import pi, sin
+    from kivy.graphics import Color, Line
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="quantum_spacetime_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("Quantum Spacetime Lab", "22sp", accent, bold=True))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(value):
+        content.add_widget(_wrapped_label(value, "19sp", accent, bold=True))
+
+    def lesson(value):
+        content.add_widget(_wrapped_label(value, "16sp", body))
+
+    def control(minimum, maximum, value, step):
+        label = _wrapped_label("", "16sp", body)
+        slider = Slider(min=minimum, max=maximum, value=value, step=step,
+                        size_hint_y=None, height=dp(44))
+        content.add_widget(label)
+        content.add_widget(slider)
+        return label, slider
+
+    lesson("Offline educational lab: relativity is experimentally tested; string "
+           "theory, parallel universes and traversable wormholes are not established.")
+    heading("1. Gravity and clocks")
+    lesson("A clock held stationary near a nonrotating spherical mass runs slower "
+           "than a clock very far away. Rs is the Schwarzschild radius.")
+    radius_label, radius = control(1.1, 20, 3, 0.1)
+    gravity_result = _wrapped_label("", "17sp", accent, bold=True)
+    content.add_widget(gravity_result)
+
+    def update_gravity(*_):
+        ratio = _gravity_clock_ratio(radius.value)
+        radius_label.text = f"Distance from centre: {radius.value:.1f} Rs"
+        gravity_result.text = (
+            f"Far-away clock: 1.00 hour\n"
+            f"Nearby clock: {ratio:.3f} hours ({60*ratio:.1f} minutes)\n"
+            f"Nearby clock rate: {100*ratio:.1f}%"
+        )
+    radius.bind(value=update_gravity)
+    update_gravity()
+    lesson("This idealised model assumes a stationary clock outside the horizon; "
+           "hovering close to a real black hole would require extreme acceleration.")
+
+    heading("2. Light cones and timelike curves")
+    lesson("In flat spacetime, a light cone separates events that light or a "
+           "slower signal can reach from events outside its reach. A massive "
+           "object follows a timelike path; light follows a lightlike path.")
+    distance_label, distance = control(0, 2, 0.6, 0.1)
+    cone = Widget(size_hint_y=None, height=dp(180))
+    content.add_widget(cone)
+    interval_result = _wrapped_label("", "17sp", accent, bold=True)
+    content.add_widget(interval_result)
+
+    def update_cone(*_):
+        xval = distance.value
+        interval = _spacetime_interval(1, xval)
+        distance_label.text = f"Separation: {xval:.1f} light-seconds in 1 second"
+        if abs(interval) < 1e-9:
+            description = "LIGHTLIKE: light can connect these events."
+        elif interval > 0:
+            description = f"TIMELIKE: possible at {xval*100:.0f}% of light speed.\nProper time: {sqrt(interval):.3f} seconds."
+        else:
+            description = "SPACELIKE: no signal at or below light speed can connect these events in this frame."
+        interval_result.text = f"Interval: {interval:.2f} seconds squared\n{description}"
+        cone.canvas.clear()
+        cx, cy = cone.center_x, cone.center_y
+        scale = min(cone.width / 4.6, cone.height / 2.5)
+        with cone.canvas:
+            Color(0.45, 0.52, 0.62, 1)
+            Line(points=[cx-2.2*scale, cy, cx+2.2*scale, cy], width=1)
+            Line(points=[cx, cy-1.1*scale, cx, cy+1.1*scale], width=1)
+            Color(1, 0.75, 0.25, 1)
+            Line(points=[cx-1.1*scale, cy-1.1*scale, cx+1.1*scale, cy+1.1*scale], width=1.5)
+            Line(points=[cx+1.1*scale, cy-1.1*scale, cx-1.1*scale, cy+1.1*scale], width=1.5)
+            Color(*(accent if interval >= -1e-9 else (1, 0.4, 0.4, 1)))
+            Line(points=[cx, cy, cx+xval*scale, cy+scale], width=2.3)
+            Line(circle=(cx+xval*scale, cy+scale, dp(4)), width=1.5)
+    distance.bind(value=update_cone)
+    cone.bind(pos=update_cone, size=update_cone)
+    update_cone()
+    lesson("Diagram: vertical axis = time; horizontal axis = distance in light-seconds. "
+           "Gold diagonals = light paths. The coloured segment connects the starting event to the chosen event.")
+    heading("Closed timelike curves")
+    lesson("A closed timelike curve is a hypothetical path through spacetime "
+           "that returns to its own starting event while local time moves forward. "
+           "Certain solutions of Einstein's equations contain such curves, but no "
+           "physical example or method of constructing one has been verified. "
+           "Ordinary time dilation does not allow travel into the past.")
+
+    heading("3. Vibrating strings")
+    lesson("Imagine the harmonics of a cello string. String theory proposes that "
+           "different quantum string states could correspond to different particles. "
+           "The simple standing wave below is an analogy, not a calculation of quantum strings.")
+    mode_label, mode = control(1, 6, 1, 1)
+    wave = Widget(size_hint_y=None, height=dp(115))
+    content.add_widget(wave)
+
+    def update_wave(*_):
+        n = int(mode.value)
+        mode_label.text = f"Classical harmonic: {n} (relative frequency {n} x fundamental)"
+        wave.canvas.clear()
+        x0, y0 = wave.x + dp(8), wave.center_y
+        length = max(1, wave.width - dp(16))
+        amplitude = wave.height * 0.36
+        points = []
+        for i in range(121):
+            t = i / 120
+            points.extend((x0 + t*length, y0 + amplitude*sin(n*pi*t)))
+        with wave.canvas:
+            Color(0.45, 0.52, 0.62, 1)
+            Line(points=[x0, y0, x0+length, y0], width=1)
+            Color(*accent)
+            Line(points=points, width=2)
+    mode.bind(value=update_wave)
+    wave.bind(pos=update_wave, size=update_wave)
+    update_wave()
+
+    heading("4. Extra dimensions and parallel universes")
+    lesson("Superstring models use 10 spacetime dimensions: 3 familiar spatial "
+           "dimensions, 1 time dimension and 6 additional spatial dimensions. "
+           "Different mathematical ways of arranging the extra dimensions can "
+           "lead to different low-energy physics.")
+    lesson("The string landscape contains many possible mathematical solutions. "
+           "Some cosmological proposals connect these to a multiverse, but solutions "
+           "are not evidence that other universes physically exist. No parallel "
+           "universe or communication with one has been demonstrated.")
+    heading("5. Wormholes")
+    lesson("Wormholes are hypothetical connections between spacetime regions. "
+           "Mathematical models do not show that a traversable wormhole exists in "
+           "nature or that it can be built. This is an open research question.")
+
+    heading("6. Stephen Hawking research")
+    lesson("Hawking connected general relativity and quantum field theory. "
+           "His work includes black-hole thermodynamics, cosmology, and the question "
+           "of whether the laws of physics prevent travel into the past.")
+
+    heading("Hawking radiation calculator")
+    lesson("Hawking predicted that a nonrotating, uncharged black hole has a "
+           "temperature that decreases as its mass increases. Move the mass slider "
+           "through powers of ten (one solar mass is the mass of our Sun).")
+    mass_label, mass_power = control(0, 9, 1, 1)
+    hawking_result = _wrapped_label("", "17sp", accent, bold=True)
+    content.add_widget(hawking_result)
+
+    def update_hawking(*_):
+        solar_masses = 10 ** int(mass_power.value)
+        temperature = _hawking_temperature(solar_masses)
+        mass_label.text = f"Black-hole mass: {solar_masses:,} solar masses"
+        hawking_result.text = (
+            f"Predicted temperature: {temperature:.3e} K\n"
+            f"Schwarzschild radius: {2.953*solar_masses:,.1f} km\n"
+            f"Cosmic microwave background: approximately 2.725 K\n"
+            f"Background / black-hole temperature: {2.725/temperature:.2e}"
+        )
+    mass_power.bind(value=update_hawking)
+    update_hawking()
+    lesson("For example, doubling the mass halves the predicted temperature. "
+           "These temperatures are exceedingly low compared with the background "
+           "radiation. This is a theoretical calculation for an ideal Schwarzschild "
+           "black hole, not measured radiation. Laboratory analogues are not direct "
+           "detections from astronomical black holes. In today's cosmic background "
+           "these black holes absorb more energy from that background than they emit.")
+
+    heading("Chronology protection (1992)")
+    lesson("Hawking studied whether spacetime could develop closed timelike curves. "
+           "His calculations suggested that quantum effects might grow strong enough "
+           "to prevent such curves forming. This is the chronology protection "
+           "conjecture, not a proof covering every possible spacetime. A complete "
+           "theory of quantum gravity is still missing.")
+
+    heading("Hartle-Hawking no-boundary proposal (1983)")
+    lesson("James Hartle and Stephen Hawking proposed a quantum description of the "
+           "early universe without an ordinary initial time boundary. This is a "
+           "mathematical proposal, not a demonstrated account of the origin of time.")
+
+    heading("Hawking-Hertog final multiverse model (2018)")
+    lesson("In A Smooth Exit from Eternal Inflation, Hawking and Thomas Hertog used "
+           "ideas from string theory and holography to describe the early universe. "
+           "Their model suggests a more restricted range of possible universes than "
+           "some earlier eternal-inflation models. It neither proves that multiple "
+           "universes exist nor offers a way to communicate with or visit them. "
+           "Possible signatures in primordial gravitational waves could help test "
+           "models of early-universe physics, but no such confirmation has been established.")
+    lesson("Research sources: Hawking, Chronology Protection Conjecture (1992), "
+           "DOI 10.1103/PhysRevD.46.603; Hawking and Hertog, A Smooth Exit from "
+           "Eternal Inflation? (2018), JHEP 04 (2018) 147; University of Cambridge, "
+           "Taming the multiverse (2018); University of Zurich, General Relativity "
+           "lecture notes, section 6.3 (Hawking temperature).")
+
+    heading("Knowledge check")
+    feedback = _wrapped_label("Tap a statement to check its scientific status.", "16sp", body)
+    for choice, message in (
+        ("Time dilation is measured", "Correct. Clock experiments and particle measurements confirm time dilation."),
+        ("String theory proves parallel universes", "Not established. Mathematical possibilities are not experimental proof."),
+        ("Timelike curves prove past travel", "Not established. Closed timelike curves occur in certain mathematical models, not demonstrated machines."),
+        ("Larger black holes are colder", "Correct for ideal nonrotating, uncharged black holes: temperature is inversely proportional to mass."),
+        ("Hawking proved the multiverse", "Not established. Hawking and Hertog proposed a mathematical cosmological model, not observational proof."),
+
+    ):
+        button = Button(text=choice, size_hint_y=None, height=dp(52))
+        button.bind(on_release=lambda _button, msg=message: setattr(feedback, "text", msg))
+        content.add_widget(button)
+    content.add_widget(feedback)
+    lesson("Further reading: Einstein Online (Max Planck Institute for Gravitational "
+           "Physics); Caltech string theory research; NASA Cosmicopia on wormholes. "
+           "For velocity-based clock comparisons, open the existing Time Dilation Lab.")
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _toy_page_curves(fraction):
+    """Normalized schematic curves, not a physical evaporation calculation."""
+    if not 0 <= fraction <= 1:
+        raise ValueError("Fraction must be between 0 and 1.")
+    return fraction, 2 * min(fraction, 1 - fraction)
+
+
+def _chaos_series(start, steps, growth=3.99):
+    """Dimensionless logistic map; includes the initial state."""
+    if not 0 <= start <= 1 or not 0 <= growth <= 4 or steps < 0:
+        raise ValueError("Invalid logistic-map inputs.")
+    states = [start]
+    for _ in range(steps):
+        x = states[-1]
+        states.append(growth * x * (1 - x))
+    return states
+
+
+def _branch_probabilities(angle_degrees):
+    """Born-rule probabilities for a normalized real two-state qubit."""
+    from math import radians, sin, cos
+    angle = radians(angle_degrees)
+    return cos(angle) ** 2, sin(angle) ** 2
+
+
+def _make_information_lab_screen(go_back):
+    from kivy.graphics import Color, Line
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="information_chaos_lab")
+    accent = (0, 0.875, 1, 1)
+    gold = (1, 0.75, 0.25, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+    panel.add_widget(_wrapped_label("Information & Chaos Lab", "22sp", accent, bold=True))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(value):
+        content.add_widget(_wrapped_label(value, "19sp", accent, bold=True))
+
+    def lesson(value):
+        content.add_widget(_wrapped_label(value, "16sp", body))
+
+    def control(low, high, value, step):
+        label = _wrapped_label("", "16sp", body)
+        slider = Slider(min=low, max=high, value=value, step=step,
+                        size_hint_y=None, height=dp(44))
+        content.add_widget(label)
+        content.add_widget(slider)
+        return label, slider
+
+    def graph():
+        w = Widget(size_hint_y=None, height=dp(155))
+        content.add_widget(w)
+        return w
+
+    def plot(w, series, selected=None):
+        # Each series contains dimensionless x/y pairs in the unit square.
+        w.canvas.clear()
+        left, bottom = w.x + dp(10), w.y + dp(10)
+        width, height = max(1, w.width-dp(20)), max(1, w.height-dp(20))
+        def xy(x, y):
+            return left + width*x, bottom + height*y
+        with w.canvas:
+            Color(0.45, 0.52, 0.62, 1)
+            Line(points=[*xy(0, 1), *xy(0, 0), *xy(1, 0)], width=1)
+            for color, values in series:
+                points = [v for x, y in values for v in xy(x, y)]
+                if len(points) >= 4:
+                    Color(*color)
+                    Line(points=points, width=1.8)
+            if selected is not None:
+                Color(0.8, 0.8, 0.8, 0.9)
+                Line(points=[*xy(selected, 0), *xy(selected, 1)], width=1)
+
+    lesson("Offline learning: distinguish mathematical models, experimental evidence "
+           "and interpretations. None of these activities demonstrates travel between universes.")
+    heading("1. Black hole information paradox")
+    lesson("Hawking's original calculation predicted nearly thermal radiation. If an "
+           "isolated black hole evaporates completely and its final radiation contains "
+           "no record of the initial quantum state, information would be lost. "
+           "That conflicts with unitary quantum evolution, which preserves information.")
+    lesson("Imagine scrambling a file with a reversible transformation: the original "
+           "bits can be recovered with the right information. Deleting all distinguishable "
+           "records is different. Quantum information concerns the complete quantum "
+           "state, not a readable message escaping a black hole.")
+    heading("Page curve comparison")
+    lesson("Gold: idealised information-loss picture, where radiation entropy rises. "
+           "Cyan: schematic information-preserving Page curve, which returns to zero "
+           "for an initially pure isolated system after complete evaporation.")
+    time_label, elapsed = control(0, 100, 50, 1)
+    page_graph = graph()
+    page_result = _wrapped_label("", "17sp", accent, bold=True)
+    content.add_widget(page_result)
+
+    def update_page(*_):
+        f = elapsed.value / 100
+        lost, preserved = _toy_page_curves(f)
+        time_label.text = f"Illustrative progress: {elapsed.value:.0f}%"
+        page_result.text = (
+            f"Gold - information loss: {lost:.2f} (arbitrary units)\\n"
+            f"Cyan - information preserved: {preserved:.2f} (arbitrary units)"
+        )
+        plot(page_graph, ((gold, [(0,0),(1,1)]),
+                          (accent, [(0,0),(.5,1),(1,0)])), f)
+    elapsed.bind(value=update_page)
+    page_graph.bind(pos=update_page, size=update_page)
+    update_page()
+    lesson("Horizontal axis: schematic evolution. Vertical axis: illustrative entropy, "
+           "not measured data. The triangular curves are teaching sketches; the actual "
+           "Page time and entropy depend on the physical model. Quantum extremal surfaces "
+           "and islands reproduce Page curves in certain gravitational models, which "
+           "supports information preservation. Detailed mechanisms for real evaporating "
+           "black holes remain an active research subject.")
+    heading("2. Holographic principle")
+    lesson("In some quantum-gravity models, a gravitational spacetime has an equivalent "
+           "description in a lower-dimensional quantum theory. This is a precise mathematical "
+           "relationship in certain settings, not proof that space is a screen or a computer game.")
+
+    heading("3. Butterfly effect")
+    lesson("Chaos means small differences in starting conditions can grow rapidly "
+           "even when the rules are deterministic. A logistic map is a simple example: "
+           "next x = 3.99 x (1 - x). Compare two nearly identical starting values.")
+    step_label, steps = control(0, 40, 20, 1)
+    chaos_graph = graph()
+    chaos_result = _wrapped_label("", "17sp", accent, bold=True)
+    content.add_widget(chaos_result)
+    a = _chaos_series(.300000, 40)
+    b = _chaos_series(.300001, 40)
+
+    def update_chaos(*_):
+        i = int(steps.value)
+        step_label.text = f"Iteration: {i} of 40"
+        chaos_result.text = (
+            f"Cyan: {a[i]:.6f} | Gold: {b[i]:.6f}\\n"
+            f"Absolute separation: {abs(a[i]-b[i]):.6f}"
+        )
+        plot(chaos_graph, ((accent, [(j/40, a[j]) for j in range(41)]),
+                           (gold, [(j/40, b[j]) for j in range(41)])), i/40)
+    steps.bind(value=update_chaos)
+    chaos_graph.bind(pos=update_chaos, size=update_chaos)
+    update_chaos()
+    lesson("Horizontal axis: iteration 0-40. Vertical axis: state x from 0 to 1. "
+           "Small differences need not grow monotonically, but predictions can diverge "
+           "dramatically. This is a toy model, not a forecast or a claim that "
+           "a particular butterfly causes a particular storm.")
+
+    heading("4. Quantum branching")
+    lesson("Hugh Everett proposed an interpretation in which the universal quantum "
+           "state evolves without collapse and measurement-like interactions produce "
+           "effectively separate branches through decoherence. This is called the "
+           "many-worlds interpretation. It is not proof of separate accessible realities.")
+    lesson("Explore a real-amplitude qubit state: cos(angle)|0> + sin(angle)|1>. "
+           "The Born rule predicts the probabilities for a measurement in this basis.")
+    angle_label, theta = control(0, 90, 45, 1)
+    p0_label = _wrapped_label("", "16sp", body)
+    p0_bar = ProgressBar(max=100, size_hint_y=None, height=dp(18))
+    p1_label = _wrapped_label("", "16sp", body)
+    p1_bar = ProgressBar(max=100, size_hint_y=None, height=dp(18))
+    for w in (p0_label, p0_bar, p1_label, p1_bar):
+        content.add_widget(w)
+
+    def update_branch(*_):
+        p0, p1 = _branch_probabilities(theta.value)
+        angle_label.text = f"State angle: {theta.value:.0f} degrees"
+        p0_label.text = f"Outcome 0: {100*p0:.1f}%"
+        p1_label.text = f"Outcome 1: {100*p1:.1f}%"
+        p0_bar.value = 100*p0
+        p1_bar.value = 100*p1
+    theta.bind(value=update_branch)
+    update_branch()
+    lesson("These probabilities are standard quantum predictions, not a count of "
+           "universes. The app calculates probabilities on a classical computer; "
+           "it does not perform quantum measurements or create branches. Many-worlds "
+           "is one interpretation, not a uniquely confirmed explanation or a way "
+           "to move or send information between branches.")
+
+    heading("5. The simulation hypothesis")
+    lesson("Nick Bostrom's 2003 philosophical argument considers what could follow "
+           "if advanced civilizations could and did run vast numbers of conscious "
+           "ancestor simulations. These assumptions are not established. The argument "
+           "does not demonstrate that our universe is a simulation.")
+    lesson("Mathematical patterns, quantum randomness, chaos, coincidences and "
+           "holographic descriptions are not evidence of computer-generated reality. "
+           "A scientific hypothesis needs distinct testable predictions. No reliable "
+           "evidence establishes that our world is simulated.")
+
+    heading("Knowledge check")
+    feedback = _wrapped_label("Tap a statement to check it.", "16sp", body)
+    for choice, msg in (
+        ("Chaos is the same as randomness", "Not correct. Deterministic rules can display chaos."),
+        ("Page curves are entropy models", "Correct. These sketches illustrate different predictions about radiation entropy."),
+        ("Branch weights are probabilities", "Correct. The Born rule predicts measurement probabilities, not the number of worlds."),
+        ("Simulation is proven", "Not established. The simulation hypothesis is a philosophical argument, not verified evidence."),
+    ):
+        button = Button(text=choice, size_hint_y=None, height=dp(52))
+        button.bind(on_release=lambda _btn, answer=msg: setattr(feedback, "text", answer))
+        content.add_widget(button)
+    content.add_widget(feedback)
+    lesson("Further reading: Page, Information in Black Hole Radiation (1993); "
+           "Almheiri et al., JHEP 03 (2020) 149, DOI 10.1007/JHEP03(2020)149; "
+           "Cornell University, Chaos and Lyapunov Exponent Exercise; Stanford "
+           "Encyclopedia of Philosophy, Everettian Quantum Mechanics; Bostrom, "
+           "Are You Living in a Computer Simulation? (2003).")
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
     ("Spacecraft Command Centre", "spacecraft_command_centre", _make_command_centre_screen),
     ("Mini Stargate", "mini_stargate", _make_stargate_screen),
     ("Time Dilation Lab", "time_dilation_lab", _make_time_dilation_screen),
+    ("Quantum Spacetime Lab", "quantum_spacetime_lab", _make_spacetime_screen),
+    ("Information & Chaos Lab", "information_chaos_lab", _make_information_lab_screen),
     ("Neuralink Simulator", "neuralink_simulator", _make_neuralink_screen),
     ("ATLAS9 Cryogenics", "atlas9_cryogenics", _make_cryogenics_screen),
     ("Spacecraft Life Support", "spacecraft_life_support", _make_life_support_screen),
