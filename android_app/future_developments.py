@@ -2634,6 +2634,215 @@ def _open_nvidia_resource(url):
     return _open_learning_url(url)
 
 
+_MATHS_LESSONS = {
+    "Fractions & percentages": ("A fraction tells us how many parts of a whole we have. A percentage describes that fraction out of 100.",
+        ("Parts",0,12,3,1),("Whole",1,12,4,1)),
+    "Algebra": ("Algebra uses a letter for an unknown number. Keep an equation balanced by doing the same thing to both sides.",
+        ("Number added to x",0,30,5,1),("Total",0,60,12,1)),
+    "Geometry": ("Area measures the space inside a shape. Perimeter measures the distance around its edge.",
+        ("Rectangle length (m)",1,20,6,1),("Rectangle width (m)",1,20,4,1)),
+    "Scientific notation": ("Scientists write very large or very small numbers as a number between 1 and 10 multiplied by a power of ten.",
+        ("Coefficient",1,9,3,1),("Power of ten",-12,12,8,1)),
+    "Physics: speed": ("Speed is how much distance is travelled during each unit of time.",
+        ("Distance (m)",0,1000,100,10),("Time (s)",1,100,20,1)),
+    "Physics: acceleration": ("Average acceleration describes the rate at which velocity changes. A negative value means the signed velocity decreases.",
+        ("Change in velocity (m/s)",-100,100,20,5),("Time (s)",1,60,5,1)),
+    "Physics: force": ("Newton's second law connects mass, acceleration and net force. This is a simple one-dimensional model.",
+        ("Mass (kg)",1,100,10,1),("Acceleration (m/s squared)",-20,20,3,1)),
+    "Physics: kinetic energy": ("A moving object has kinetic energy. At everyday speeds, doubling its speed makes its kinetic energy four times larger.",
+        ("Mass (kg)",1,100,2,1),("Speed (m/s)",0,50,4,1)),
+    "Binary mathematics": ("Computers use binary digits (bits): 0 and 1. Each position stands for a power of two.",
+        ("Decimal number",0,255,13,1),None),
+}
+
+
+def _maths_worked(topic,a,b=0):
+    a,b=int(a),int(b)
+    if topic=="Fractions & percentages":
+        if b<=0:
+            raise ValueError("The whole must be positive")
+        from math import gcd
+        divisor=gcd(a,b)
+        return (f"{a}/{b} = {a/divisor:g}/{b/divisor:g}\n"
+                f"Step 1: {a} divide by {b} = {a/b:.6g}\n"
+                f"Step 2: {a/b:.6g} x 100 = {100*a/b:.6g}%\n"
+                "More than 100% means more than one whole.")
+    if topic=="Algebra":
+        return (f"x + {a} = {b}\n"
+                f"Subtract {a} from both sides: x = {b} - {a}\n"
+                f"Answer: x = {b-a}\nCheck: {b-a} + {a} = {b}")
+    if topic=="Geometry":
+        return (f"Area = {a} x {b} = {a*b} square metres\n"
+                f"Perimeter = 2 x ({a} + {b}) = {2*(a+b)} m\n"
+                f"Diagonal = square root of ({a} squared + {b} squared) = {hypot(a,b):.3f} m")
+    if topic=="Scientific notation":
+        return (f"{a} x 10^{b} = {a*10**b:.12f}".rstrip("0").rstrip(".")
+                + "\nPositive power: move the decimal right. Negative power: move it left."
+                if b<0 else f"{a} x 10^{b} = {a*10**b:,}\n"
+                "Positive power: move the decimal right. Zero power: multiply by 1.")
+    if topic=="Physics: speed":
+        if b<=0: raise ValueError("Time must be positive")
+        return f"Average speed = distance / time\n{a} / {b} = {a/b:.4g} m/s\nIn km/h: {a/b:.4g} x 3.6 = {a/b*3.6:.4g} km/h"
+    if topic=="Physics: acceleration":
+        if b<=0: raise ValueError("Time must be positive")
+        return f"Acceleration = velocity change / time\n{a} / {b} = {a/b:.4g} m/s squared"
+    if topic=="Physics: force":
+        return f"Net force = mass x acceleration\n{a} x {b} = {a*b} newtons (N)"
+    if topic=="Physics: kinetic energy":
+        return f"Energy = 0.5 x mass x speed squared\nSpeed squared: {b} x {b} = {b*b}\n0.5 x {a} x {b*b} = {0.5*a*b*b:g} joules (J)"
+    if topic=="Binary mathematics":
+        if not 0<=a<=255: raise ValueError("Use a number from 0 to 255")
+        digits=f"{a:08b}"
+        used=[str(2**i) for i in range(7,-1,-1) if a & (1<<i)]
+        return f"Decimal {a} = binary {digits}\nPlace values: 128 64 32 16 8 4 2 1\nAdd the active places: {' + '.join(used) or '0'} = {a}"
+    raise ValueError("Unknown topic")
+
+
+_MATHS_QUESTIONS = (
+    ("What is 1/2 as a percentage?",("25%","50%","100%"),1,"1 divided by 2 is 0.5. Multiply by 100."),
+    ("What is x if x + 7 = 10?",("3","17","7"),0,"Subtract 7 from both sides: x = 10 - 7."),
+    ("What is the area of a 4 m by 3 m rectangle?",("7 square m","14 square m","12 square m"),2,"Area = length x width = 4 x 3."),
+    ("What is 3 x 10^3?",("30","3000","300"),1,"10^3 = 1000. Multiply by 3."),
+    ("If you travel 100 m in 20 s, what is your average speed?",("5 m/s","20 m/s","2000 m/s"),0,"Speed = distance / time = 100 / 20."),
+    ("Velocity increases by 12 m/s in 3 s. Average acceleration?",("36 m/s squared","9 m/s squared","4 m/s squared"),2,"Acceleration = velocity change / time = 12 / 3."),
+    ("A 2 kg object accelerates at 3 m/s squared. Net force?",("6 N","5 N","1 N"),0,"Force = mass x acceleration = 2 x 3."),
+    ("A 2 kg object moves at 3 m/s. Kinetic energy?",("6 J","9 J","18 J"),1,"Energy = 0.5 x 2 x 3 x 3 = 9 J."),
+    ("What is binary 101 in decimal?",("3","101","5"),2,"Binary 101 = 4 + 0 + 1 = 5."),
+)
+
+
+def _make_maths_academy_screen(go_back):
+    screen=Screen(name="mathematics_academy")
+    panel=BoxLayout(orientation="vertical",padding=dp(16),spacing=dp(10))
+    accent=(0,0.875,1,1)
+    body=(0.89,0.92,0.96,1)
+    panel.add_widget(_wrapped_label("Mathematics Academy","22sp",accent,bold=True))
+    panel.add_widget(_wrapped_label(
+        "Learn at your own pace | No timer, no pressure","15sp",body))
+    scroll=ScrollView(do_scroll_x=False)
+    content=BoxLayout(orientation="vertical",spacing=dp(8),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    def heading(text):
+        content.add_widget(_wrapped_label(text,"18sp",accent,bold=True))
+    def button(text,callback,parent=content):
+        b=Button(text=text,size_hint_y=None,height=dp(48))
+        b.bind(on_release=callback)
+        parent.add_widget(b)
+        return b
+    heading("Learn and experiment")
+    content.add_widget(_wrapped_label(
+        "Pick a lesson. Read the idea, move the sliders and watch the worked "
+        "solution change. All calculations are offline.","16sp",body))
+    topic=Spinner(text="Fractions & percentages",values=tuple(_MATHS_LESSONS),
+                  size_hint_y=None,height=dp(48))
+    content.add_widget(topic)
+    explanation=_wrapped_label("","16sp",body)
+    content.add_widget(explanation)
+    controls=[]
+    updating=[True]
+    result=_wrapped_label("","17sp",accent,bold=True)
+    def refresh(*_):
+        if updating[0]:return
+        vals=[]
+        for group,label,slider,spec in controls:
+            if spec is not None:
+                label.text=f"{spec[0]}: {int(slider.value)}"
+                vals.append(int(slider.value))
+        result.text=_maths_worked(topic.text,*vals)
+    for _ in range(2):
+        group=BoxLayout(orientation="vertical",spacing=dp(4),size_hint_y=None)
+        group.bind(minimum_height=group.setter("height"))
+        label=_wrapped_label("","16sp",body)
+        slider=Slider(min=0,max=100,value=1,step=1,size_hint_y=None,height=dp(42))
+        slider.bind(value=refresh)
+        group.add_widget(label);group.add_widget(slider)
+        content.add_widget(group)
+        controls.append([group,label,slider,None])
+    def set_topic(*_):
+        updating[0]=True
+        try:
+            description,*specs=_MATHS_LESSONS[topic.text]
+            explanation.text=description
+            for control,spec in zip(controls,specs):
+                group,label,slider,_=control
+                control[3]=spec
+                if spec is None:
+                    group.opacity=0
+                    group.disabled=True
+                    if label.parent is group:group.remove_widget(label)
+                    if slider.parent is group:group.remove_widget(slider)
+                else:
+                    group.opacity=1
+                    group.disabled=False
+                    if label.parent is None:group.add_widget(label)
+                    if slider.parent is None:group.add_widget(slider)
+                    _,lo,hi,default,step=spec
+                    # Range assignment avoids crossing bounds when changing topic.
+                    slider.min=min(lo,slider.min)
+                    slider.max=max(hi,slider.max)
+                    slider.min=lo;slider.max=hi
+                    slider.step=step;slider.value=default
+        finally:
+            updating[0]=False
+        refresh()
+    topic.bind(text=set_topic)
+    content.add_widget(result)
+    button("Reset example",set_topic)
+    set_topic()
+    heading("Revision practice")
+    content.add_widget(_wrapped_label(
+        "Take your time. Use the hint if needed. You can try again as often "
+        "as you like; progress counts each question once.","15sp",body))
+    qlabel=_wrapped_label("","16sp",body)
+    feedback=_wrapped_label("","16sp",body)
+    progress=_wrapped_label("","16sp",accent,bold=True)
+    content.add_widget(progress)
+    content.add_widget(qlabel)
+    current=[0]
+    correct_ids=set()
+    answers=[]
+    def answer(index,_button):
+        _,_,correct,reason=_MATHS_QUESTIONS[current[0]]
+        if index==correct:
+            correct_ids.add(current[0])
+            feedback.text="Correct! "+reason
+        else:
+            feedback.text="Not quite. Try again. Hint: "+reason
+        progress.text=f"Mastered: {len(correct_ids)}/{len(_MATHS_QUESTIONS)}"
+        if len(correct_ids)==len(_MATHS_QUESTIONS):
+            progress.text+=" - Well done!"
+    for i in range(3):
+        answers.append(button("",partial(answer,i)))
+    content.add_widget(feedback)
+    def question():
+        q,options,_,_=_MATHS_QUESTIONS[current[0]]
+        qlabel.text=f"Question {current[0]+1}/{len(_MATHS_QUESTIONS)}: {q}"
+        for b,o in zip(answers,options):b.text=o
+        feedback.text="Choose an answer."
+        progress.text=f"Mastered: {len(correct_ids)}/{len(_MATHS_QUESTIONS)}"
+    def hint(_button):
+        feedback.text="Worked hint: "+_MATHS_QUESTIONS[current[0]][3]
+    def next_q(_button):
+        current[0]=(current[0]+1)%len(_MATHS_QUESTIONS)
+        question()
+    def reset_quiz(_button):
+        current[0]=0;correct_ids.clear();question()
+    button("Show worked hint",hint)
+    button("Next question",next_q)
+    button("Restart revision",reset_quiz)
+    question()
+    content.add_widget(_wrapped_label(
+        "Physics uses simplified classical models in these examples. Results "
+        "are for learning, not operational engineering.","14sp",body))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -2746,6 +2955,7 @@ def make_future_developments_screen(go_back):
         ("Quantum Computing Lab", "quantum_computing_lab", _make_quantum_lab_screen),
         ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
         ("NVIDIA & AI Computing Lab", "nvidia_learning_lab", _make_nvidia_lab_screen),
+        ("Mathematics Academy", "mathematics_academy", _make_maths_academy_screen),
         ("TeraFab Simulator", "terafab_simulator", _make_terafab_screen),
     ) + tuple(
         lesson for lesson in LESSONS if lesson[1] == "neuralink_simulator")
