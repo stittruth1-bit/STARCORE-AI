@@ -19,8 +19,6 @@ ROADMAP = (
     ("Android and offline AI", (
         ("Local Qwen assistant", "Simpler Termux and llama.cpp setup, model health checks, "
          "and controls for reply length and speed on Android."),
-        ("Mini Stargate", "Run an offline mission from the Command Centre. "
-         "Choose a destination, set a power budget and review the mission log."),
         ("NVIDIA and quantum computing", "Explore CUDA and Jetson where separate hardware "
          "is available, Android acceleration on the phone, and quantum computing demos."),
         ("ULTRON series", "Continue the naming sequence from ULTRON5. Later ideas cover "
@@ -45,23 +43,10 @@ ROADMAP = (
     ("Space Academy and ATLAS", (
         ("Space Academy", "Build an Android-first 3D command centre with a virtual Earth "
          "observatory, ISS and Artemis activities, an AI guide and optional VR."),
-        ("Time Dilation Lab", "Compare how much time passes for a traveller and "
-         "someone on Earth during a high-speed round trip."),
         ("AZALEA and Space Intelligence", "Explore public Earth-observation and space-weather "
          "data, ISS and Starlink passes, and satellite orbits."),
-        ("ATLAS9 Cryogenics", "Compare how quickly two cold tanks warm up and "
-         "explore the heat a spacecraft instrument cooler must remove."),
-        ("ATLAS9 Torpor", "Compare two clocks on a Jupiter mission and explore "
-         "what a hypothetical reduction in a passenger’s energy use could mean."),
-        ("Stasis Recovery", "Practise recovery checks with an awake crew member "
-         "and see how the ship handles a loss of robot or Earth communications."),
-        ("ATLAS9 Capsule", "Compare supplies saved with the extra equipment, "
-         "electricity and crew time a torpor pod would use."),
-        ("Super Heavy Booster 24", "Study the V3 first-stage booster, its Florida "
-         "launch infrastructure, stage separation and reusable rocket recovery "
-         "through an offline classroom mission."),
         ("ATLAS learning missions", "Expand the orbit calculator into lessons on "
-         "satellites, lunar missions and asteroid observation."),
+         "satellites, ISS pass prediction, lunar missions and asteroid observation."),
         ("Antimatter and particle physics", "Create educational lessons on CERN, "
          "particle physics and speculative space propulsion."),
     )),
@@ -75,20 +60,20 @@ ROADMAP = (
          "through lessons on efficiency and range."),
         ("Electric aircraft and monorail", "Add range, energy and passenger-capacity "
          "examples for battery aircraft and electric public transport."),
-        ("TeraFab", "Open the simulator to see how wafer yield and chip screening "
-         "affect the supply of electronics kits for a civil research rocket."),
         ("Perspex and circular materials", "Compare materials for a clear bench-test "
          "cover and consider using a suitable Perspex offcut for the prototype."),
     )),
     ("Accessibility, smart home and robotics", (
         ("iLENS vision assistance", "Explore affordable vision aids for children and "
          "people on low incomes, alongside a long-term smart contact lens concept."),
-        ("Neuralink and brain–computer interfaces", "Try the cursor simulator above "
-         "to explore signal noise, accessibility and privacy."),
-        ("Smart home", "Explore Heatmiser NeoHub and neoPlug, timed sockets, lighting "
-         "and curtains, Crestron and Lutron, and TV remote or voice control."),
-        ("Humanoid robotics", "Explore simulated movement, voice interaction and "
-         "music-linked lighting."),
+        ("Project CODA - humanoid robotics", "Long-term research proposal: integrate "
+         "a Coda-style voice assistant and STARCORE into a fully functioning humanoid "
+         "robot such as Tesla Optimus, if authorised hardware and APIs become available. "
+         "Include a Selkirk accent, Bach music playback, music-linked lighting, safe "
+         "walking and household assistance. Start with software simulation, local AI, "
+         "privacy controls, supervised testing and emergency stop design. Explore a "
+         "possible OpenAI and Tesla research collaboration. No partnership, robot access "
+         "or hardware control has been confirmed."),
     )),
     ("New ideas to explore", (
         ("Selkirk field dashboard", "Put rainfall, river trends and Bannerfield-to-Selkirk "
@@ -99,8 +84,6 @@ ROADMAP = (
          "notification and show where its sample data came from."),
         ("Phone performance dashboard", "See which local model is loaded and compare "
          "startup time, tokens per second and memory use."),
-        ("Space Academy missions", "Add guided challenges such as predicting an ISS pass "
-         "or choosing a circular orbit in ATLAS."),
     )),
 )
 
@@ -1802,6 +1785,203 @@ def _make_booster24_screen(go_back):
     return screen
 
 
+class _SmartHomeDemo:
+    """Local fictional equipment state; never sends hardware commands."""
+
+    def __init__(self):
+        self.target = 20.0
+        self.light = 70
+        self.curtains = 100
+        self.tv = False
+        self.plug = False
+        self.timer = None
+        self.elapsed = 0
+        self.plug_minutes = 0
+        self.watts = 60
+        self.scene = "Manual"
+
+    def set_plug(self, on, minutes=None):
+        self.plug = bool(on)
+        self.timer = int(minutes) if on and minutes is not None else None
+
+    def advance(self, minutes):
+        if minutes <= 0:
+            raise ValueError("Simulation time must increase")
+        self.elapsed += minutes
+        if self.plug:
+            active = minutes if self.timer is None else min(minutes, self.timer)
+            self.plug_minutes += active
+            if self.timer is not None:
+                self.timer -= active
+                if self.timer == 0:
+                    self.set_plug(False)
+
+    def apply_scene(self, scene):
+        self.scene = scene
+        if scene == "Morning":
+            self.target, self.light, self.curtains, self.tv = 21, 80, 100, False
+        elif scene == "Evening":
+            self.target, self.light, self.curtains, self.tv = 20, 35, 0, True
+        elif scene == "Bach relaxation":
+            self.target, self.light, self.curtains, self.tv = 20, 20, 0, False
+        elif scene == "Away":
+            self.target, self.light, self.curtains, self.tv = 17, 0, 0, False
+            self.set_plug(False)
+
+    def energy(self):
+        """Estimated kWh of the example plug load only."""
+        return self.watts * self.plug_minutes / 60000
+
+
+def _make_smart_home_screen(go_back):
+    screen = Screen(name="smart_home_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("STARCORE Smart Home", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label(
+        "OFFLINE DEMO | No physical devices connected", "15sp", body, bold=True))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    state = _SmartHomeDemo()
+    sliders = {}
+    updating = [False]
+
+    def heading(text):
+        content.add_widget(_wrapped_label(text, "18sp", accent, bold=True))
+
+    def add_button(text, callback, parent=content):
+        button = Button(text=text, size_hint_y=None, height=dp(48))
+        button.bind(on_release=callback)
+        parent.add_widget(button)
+        return button
+
+    def add_slider(key, title, minimum, maximum, value, step):
+        label = _wrapped_label("", "16sp", body)
+        slider = Slider(min=minimum, max=maximum, value=value, step=step,
+                        size_hint_y=None, height=dp(42))
+        sliders[key] = (title, label, slider)
+        content.add_widget(label)
+        content.add_widget(slider)
+
+        def changed(_slider, value):
+            if not updating[0]:
+                setattr(state, key, value)
+                state.scene = "Manual"
+                refresh()
+        slider.bind(value=changed)
+
+    heading("Home scenes")
+    content.add_widget(_wrapped_label(
+        "Try a preset to change the example rooms together. Bach relaxation "
+        "models music-linked dimming; it does not play audio.", "15sp", body))
+    scene_label = _wrapped_label("", "16sp", body)
+    content.add_widget(scene_label)
+
+    def choose_scene(scene, _button):
+        state.apply_scene(scene)
+        refresh()
+
+    for names in (("Morning", "Evening"), ("Bach relaxation", "Away")):
+        row = BoxLayout(spacing=dp(6), size_hint_y=None, height=dp(48))
+        for name in names:
+            add_button(name, partial(choose_scene, name), row)
+        content.add_widget(row)
+
+    heading("Heatmiser neoStat (example)")
+    add_slider("target", "Target temperature", 15, 25, state.target, 0.5)
+    heading("Lighting and curtains")
+    add_slider("light", "Light brightness", 0, 100, state.light, 5)
+    add_slider("curtains", "Curtains open", 0, 100, state.curtains, 5)
+
+    heading("Television")
+    def toggle_tv(_button):
+        state.tv = not state.tv
+        state.scene = "Manual"
+        refresh()
+    tv_button = add_button("", toggle_tv)
+
+    heading("Heatmiser neoPlug (example)")
+    content.add_widget(_wrapped_label(
+        "Example 60 W load. Choose a timer, then advance virtual time to "
+        "see automatic shut-off. No actual electricity is measured.", "15sp", body))
+    timer_choice = Spinner(text="30 minutes", values=("15 minutes", "30 minutes",
+                            "60 minutes", "120 minutes"), size_hint_y=None, height=dp(48))
+    content.add_widget(timer_choice)
+    plug_status = _wrapped_label("", "16sp", body)
+    content.add_widget(plug_status)
+
+    def toggle_plug(_button):
+        state.set_plug(not state.plug)
+        state.scene = "Manual"
+        refresh()
+
+    def timed_plug(_button):
+        state.set_plug(True, int(timer_choice.text.split()[0]))
+        state.scene = "Manual"
+        refresh()
+
+    plug_button = add_button("", toggle_plug)
+    add_button("Switch on with timer", timed_plug)
+
+    heading("Energy and simulated time")
+    energy_label = _wrapped_label("", "16sp", body)
+    content.add_widget(energy_label)
+
+    def advance(minutes, _button):
+        state.advance(minutes)
+        refresh()
+    add_button("Advance 15 minutes", partial(advance, 15))
+    add_button("Advance 1 hour", partial(advance, 60))
+
+    def reset(_button):
+        state.__init__()
+        timer_choice.text = "30 minutes"
+        refresh()
+    add_button("Reset demo home", reset)
+
+    heading("Real-device integration")
+    content.add_widget(_wrapped_label(
+        "Next: connect to an authorised Heatmiser neoHub, read zone states, "
+        "then test explicit controls. Modern hubs use token-authenticated "
+        "secure WebSockets (port 4243). Crestron, Lutron and TV adapters "
+        "need compatible equipment and separate configuration. Keep tokens "
+        "private and never expose a hub to the internet. This screen sends "
+        "no network requests.", "15sp", body))
+
+    def refresh():
+        updating[0] = True
+        try:
+            for key, (title, label, slider) in sliders.items():
+                value = getattr(state, key)
+                slider.value = value
+                display = f"{value:.1f} C" if key == "target" else f"{value:.0f}%"
+                label.text = f"{title}: {display}"
+            scene_label.text = f"Active scene: {state.scene}"
+            tv_button.text = "TV: ON (tap to turn off)" if state.tv else "TV: OFF (tap to turn on)"
+            plug_button.text = "Switch socket off" if state.plug else "Switch socket on"
+            mode = ("OFF" if not state.plug else
+                    "ON - manual" if state.timer is None else f"ON - {state.timer} min remaining")
+            plug_status.text = f"Example socket: {mode}"
+            avoided = state.watts * (state.elapsed - state.plug_minutes) / 60000
+            energy_label.text = (
+                f"Virtual time: {state.elapsed // 60} h {state.elapsed % 60} min\n"
+                f"Socket consumption: {state.energy():.3f} kWh\n"
+                f"Less than always-on socket: {avoided:.3f} kWh")
+        finally:
+            updating[0] = False
+
+    refresh()
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -1869,25 +2049,69 @@ def make_future_developments_screen(go_back):
     accent = (0, 0.875, 1, 1)
     body = (0.89, 0.92, 0.96, 1)
     panel.add_widget(_wrapped_label("Future Developments", "22sp", accent, bold=True))
-    panel.add_widget(_wrapped_label("Ideas, research and planned upgrades", "15sp", body))
+    panel.add_widget(_wrapped_label("Tap a category to expand it.", "15sp", body))
 
     scroll = ScrollView(do_scroll_x=False)
-    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
     content.bind(minimum_height=content.setter("height"))
-    lessons = (("TeraFab Simulator", "terafab_simulator", _make_terafab_screen), *LESSONS)
-    for title, name, make_screen in lessons:
-        button = Button(text=f"Open {title}", size_hint_y=None, height=dp(48))
-        button.bind(on_release=partial(_open_lesson, screen, name, make_screen))
-        content.add_widget(button)
+    sections = []
+    active = [None]
 
-    for heading, ideas in ROADMAP:
-        content.add_widget(_wrapped_label(heading, "18sp", accent, bold=True))
+    def add_section(title, count, populate):
+        button = Button(text=f"+ {title} ({count})", size_hint_y=None, height=dp(48))
+        details = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+        details.bind(minimum_height=details.setter("height"))
+        populate(details)
+        record = (title, count, button, details)
+        sections.append(record)
+        content.add_widget(button)
+        # Keep the collapsed content out of the scroll layout entirely.
+        def toggle(_button):
+            opened = active[0]
+            if opened is not None:
+                prev_title, prev_count, prev_button, prev_details = opened
+                content.remove_widget(prev_details)
+                prev_button.text = f"+ {prev_title} ({prev_count})"
+                active[0] = None
+            if opened is not record:
+                index = content.children.index(button)
+                content.add_widget(details, index=index)
+                button.text = f"- {title} ({count})"
+                active[0] = record
+        button.bind(on_release=toggle)
+
+    def lesson_buttons(target, lessons):
+        for title, name, make_screen in lessons:
+            button = Button(text=f"Open {title}", size_hint_y=None, height=dp(48))
+            button.bind(on_release=partial(_open_lesson, screen, name, make_screen))
+            target.add_widget(button)
+
+    # Completed lessons remain available, but no longer repeat in the roadmap.
+    space_lessons = tuple(lesson for lesson in LESSONS
+                          if lesson[1] != "neuralink_simulator")
+    other_lessons = (
+        ("Smart Home", "smart_home_lab", _make_smart_home_screen),
+        ("TeraFab Simulator", "terafab_simulator", _make_terafab_screen),
+    ) + tuple(
+        lesson for lesson in LESSONS if lesson[1] == "neuralink_simulator")
+    content.add_widget(_wrapped_label("Working simulators", "18sp", accent, bold=True))
+    add_section("Space and flight", len(space_lessons),
+                lambda target: lesson_buttons(target, space_lessons))
+    add_section("Engineering and accessibility", len(other_lessons),
+                lambda target: lesson_buttons(target, other_lessons))
+
+    content.add_widget(_wrapped_label("Planned developments", "18sp", accent, bold=True))
+    def roadmap_items(target, ideas):
         for title, description in ideas:
             item = f"[b]{escape_markup(title)}[/b]\n{escape_markup(description)}"
-            content.add_widget(_wrapped_label(item, "16sp", body, markup=True))
+            target.add_widget(_wrapped_label(item, "16sp", body, markup=True))
+
+    for heading, ideas in ROADMAP:
+        add_section(heading, len(ideas),
+                    lambda target, entries=ideas: roadmap_items(target, entries))
+
     scroll.add_widget(content)
     panel.add_widget(scroll)
-
     back = Button(text="Back to dashboard", size_hint_y=None, height=dp(48))
     back.bind(on_release=go_back)
     panel.add_widget(back)
