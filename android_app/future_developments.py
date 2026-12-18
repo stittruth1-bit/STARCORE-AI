@@ -19,8 +19,6 @@ ROADMAP = (
     ("Android and offline AI", (
         ("Local Qwen assistant", "Simpler Termux and llama.cpp setup, model health checks, "
          "and controls for reply length and speed on Android."),
-        ("NVIDIA acceleration", "Explore CUDA and Jetson where separate hardware "
-         "is available, and Android acceleration on the phone."),
         ("ULTRON series", "Continue the naming sequence from ULTRON5. Later ideas cover "
          "module coordination, asteroid awareness and scientific discovery."),
         ("Doomsday Vault", "Explore offline backups and recovery copies for STARCORE, "
@@ -2234,6 +2232,10 @@ def _open_particle_cern(url):
     """Open only the lab's explicitly listed official HTTPS resources."""
     if url not in {link for _, link in _PARTICLE_CERN_LINKS}:
         return False
+    return _open_learning_url(url)
+
+
+def _open_learning_url(url):
     try:
         from kivy.utils import platform
         if platform == "android":
@@ -2432,6 +2434,206 @@ def _make_particle_physics_screen(go_back):
     return screen
 
 
+_NVIDIA_LEARNING_LINKS = (
+    ("CUDA explained", "https://developer.nvidia.com/cuda/faq"),
+    ("CUDA-capable GPUs", "https://developer.nvidia.com/cuda/gpus"),
+    ("Jetson and robotics", "https://developer.nvidia.com/embedded-computing"),
+    ("JetPack software", "https://developer.nvidia.com/embedded/jetpack"),
+    ("llama.cpp Android guide", "https://github.com/ggml-org/llama.cpp/blob/master/docs/android.md"),
+)
+_NVIDIA_TOPICS = {
+    "CPU": "The central processing unit handles general instructions and many different tasks. Think of a small team of versatile workers.",
+    "GPU": "A graphics processing unit can perform many similar calculations at once. Think of a large team working on similar pieces of a picture or matrix.",
+    "CUDA": "NVIDIA's computing platform lets software execute parallel calculations on compatible NVIDIA GPUs. A normal Android phone with a non-NVIDIA GPU cannot run CUDA just by installing software.",
+    "Jetson": "A separate computer platform for local AI and robotics, combining an Arm CPU with NVIDIA GPU acceleration. JetPack provides its Linux-based software stack.",
+}
+
+
+def _nvidia_workload(parallel_pct, acceleration, overhead_ms, baseline_ms=1000):
+    """Illustrative Amdahl model, not benchmark data or a hardware prediction."""
+    if not 0 <= parallel_pct <= 100 or acceleration < 1 or overhead_ms < 0 or baseline_ms <= 0:
+        raise ValueError("Invalid workload assumptions")
+    fraction = parallel_pct/100
+    accelerated = baseline_ms*((1-fraction)+fraction/acceleration)+overhead_ms
+    return baseline_ms, accelerated, baseline_ms/accelerated
+
+
+def _nvidia_weight_memory(billions, bits):
+    """Ideal packed model-weight size in decimal GB, excluding all overhead."""
+    if billions <= 0 or bits <= 0:
+        raise ValueError("Positive model size and bit width required")
+    return billions*bits/8
+
+
+def _make_nvidia_lab_screen(go_back):
+    screen = Screen(name="nvidia_learning_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel.add_widget(_wrapped_label("NVIDIA & AI Computing Lab", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Offline learning | Hardware not required", "15sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(text):
+        content.add_widget(_wrapped_label(text,"18sp",accent,bold=True))
+    def button(text, callback, parent=content):
+        b=Button(text=text,size_hint_y=None,height=dp(48))
+        b.bind(on_release=callback)
+        parent.add_widget(b)
+        return b
+
+    heading("1. Learn the hardware")
+    lesson=_wrapped_label(_NVIDIA_TOPICS["CPU"],"16sp",body)
+    def choose(topic,_button):
+        lesson.text=topic+"\n"+_NVIDIA_TOPICS[topic]
+    for names in (("CPU","GPU"),("CUDA","Jetson")):
+        row=BoxLayout(spacing=dp(6),size_hint_y=None,height=dp(48))
+        for name in names:
+            button(name,partial(choose,name),row)
+        content.add_widget(row)
+    content.add_widget(lesson)
+    content.add_widget(_wrapped_label(
+        "Applications include image processing, AI, weather models and aerospace "
+        "simulation. Not every workload benefits from a GPU. No company partnership "
+        "or access to NVIDIA equipment is implied.", "15sp",body))
+
+    heading("2. Compare CPU and GPU workloads")
+    content.add_widget(_wrapped_label(
+        "Imagine the CPU takes one second. Adjust how much work can run in parallel, "
+        "how fast that portion runs, and the extra setup or transfer time. "
+        "This is an educational timing model, not a measurement of your phone.",
+        "15sp",body))
+    settings={}
+    chart_labels=[]
+    result=_wrapped_label("", "17sp",accent,bold=True)
+    ready=[False]
+    def update(*_):
+        if not ready[0]:
+            return
+        values={key:slider.value for key,(_,slider,_) in settings.items()}
+        for key,(label,slider,unit) in settings.items():
+            label.text=f"{key}: {slider.value:g}{unit}"
+        cpu,gpu,speed=_nvidia_workload(values["Parallel work"],values["Parallel acceleration"],values["Extra overhead"])
+        max_time=max(cpu,gpu)
+        for (name,label,bar),t in zip(chart_labels,(cpu,gpu)):
+            label.text=f"{name}: {t:.1f} ms"
+            bar.value=100*t/max_time
+        if abs(cpu-gpu)<1e-8:
+            comparison="Same modeled time"
+        elif gpu<cpu:
+            comparison=f"Modeled accelerated path is {speed:.2f}x faster"
+        else:
+            comparison=f"Modeled CPU path is {1/speed:.2f}x faster"
+        result.text=comparison
+    for title,lo,hi,value,step,unit in (
+        ("Parallel work",0,100,90,5,"%"),
+        ("Parallel acceleration",1,32,8,1,"x"),
+        ("Extra overhead",0,1000,50,25," ms"),
+    ):
+        label=_wrapped_label("","16sp",body)
+        slider=Slider(min=lo,max=hi,value=value,step=step,size_hint_y=None,height=dp(42))
+        settings[title]=(label,slider,unit)
+        slider.bind(value=update)
+        content.add_widget(label);content.add_widget(slider)
+    def scenario(values,_button):
+        ready[0]=False
+        try:
+            for key,val in zip(settings,values):
+                settings[key][1].value=val
+        finally:
+            ready[0]=True
+        update()
+    button("Image processing example",partial(scenario,(95,16,50)))
+    button("Mostly serial work example",partial(scenario,(10,8,150)))
+    for name in ("CPU only","Accelerated path"):
+        label=_wrapped_label("","16sp",body)
+        bar=ProgressBar(max=100,value=0,size_hint_y=None,height=dp(16))
+        chart_labels.append((name,label,bar))
+        content.add_widget(label);content.add_widget(bar)
+    content.add_widget(result)
+    content.add_widget(_wrapped_label(
+        "Advanced: accelerated time = CPU time x (serial fraction + parallel "
+        "fraction / acceleration) + overhead. Shorter bars mean less modeled time.",
+        "14sp",body))
+    ready[0]=True
+    update()
+
+    heading("3. Local AI model memory")
+    content.add_widget(_wrapped_label(
+        "Parameters are numbers learned by an AI model. Quantization stores these "
+        "numbers more compactly. Lower precision can reduce memory but may affect "
+        "quality. Estimate the ideal weight storage before choosing a model.",
+        "15sp",body))
+    model=Spinner(text="1.7 billion",values=("1.7 billion","3 billion","7 billion","13 billion"),
+                  size_hint_y=None,height=dp(48))
+    bits=Spinner(text="4 bits",values=("4 bits","8 bits","16 bits"),
+                 size_hint_y=None,height=dp(48))
+    content.add_widget(model);content.add_widget(bits)
+    model_result=_wrapped_label("", "16sp",accent,bold=True)
+    def memory(*_):
+        size=_nvidia_weight_memory(float(model.text.split()[0]),int(bits.text.split()[0]))
+        model_result.text=f"Ideal packed weights: {size:.2f} GB (decimal)"
+    model.bind(text=memory);bits.bind(text=memory)
+    content.add_widget(model_result)
+    memory()
+    content.add_widget(_wrapped_label(
+        "Real GGUF files include metadata, quantization scales and sometimes "
+        "mixed precision. Running a model also needs context/KV cache, compute "
+        "buffers and operating system memory. This is not a fit guarantee.",
+        "14sp",body))
+
+    heading("4. STARCORE on Android")
+    import os
+    import platform as host_platform
+    content.add_widget(_wrapped_label(
+        f"Device CPU architecture: {host_platform.machine() or 'Unknown'}\n"
+        f"Logical CPU count reported: {os.cpu_count() or 'Unknown'}\n"
+        "GPU and NPU support: not probed by this lab.", "16sp",body))
+    content.add_widget(_wrapped_label(
+        "Start with our existing Termux + llama.cpp CPU model. Measure actual "
+        "response speed before changing anything. Vulkan or other accelerators "
+        "may work on supported phones and builds, but compatibility must be "
+        "tested. CUDA requires compatible NVIDIA hardware and software. Jetson "
+        "would be a separate, optional device, not an Android upgrade.",
+        "15sp",body))
+
+    heading("5. Official developer resources")
+    status=_wrapped_label("Open an optional online guide.", "14sp",body)
+    def visit(url,_button):
+        status.text=(f"Opening:\n{url}" if _open_nvidia_resource(url)
+                     else f"Browser could not open. Visit manually:\n{url}")
+    for title,url in _NVIDIA_LEARNING_LINKS:
+        button(title,partial(visit,url))
+    content.add_widget(status)
+    heading("6. Quick revision")
+    question=_wrapped_label("Can an ordinary non-NVIDIA Android GPU run CUDA just by installing the toolkit?", "16sp",body)
+    feedback=_wrapped_label("Choose an answer.", "16sp",accent)
+    content.add_widget(question)
+    def answer(correct,_button):
+        feedback.text=("Correct! " if correct else "Not quite. ") + "CUDA needs compatible NVIDIA GPU hardware and drivers."
+    button("Yes",partial(answer,False))
+    button("No",partial(answer,True))
+    content.add_widget(feedback)
+    content.add_widget(_wrapped_label(
+        "Independent educational simulation. No GPU benchmark, CUDA installation "
+        "or hardware control is performed.", "14sp",body))
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _open_nvidia_resource(url):
+    if url not in {link for _,link in _NVIDIA_LEARNING_LINKS}:
+        return False
+    return _open_learning_url(url)
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -2543,6 +2745,7 @@ def make_future_developments_screen(go_back):
         ("Smart Home", "smart_home_lab", _make_smart_home_screen),
         ("Quantum Computing Lab", "quantum_computing_lab", _make_quantum_lab_screen),
         ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
+        ("NVIDIA & AI Computing Lab", "nvidia_learning_lab", _make_nvidia_lab_screen),
         ("TeraFab Simulator", "terafab_simulator", _make_terafab_screen),
     ) + tuple(
         lesson for lesson in LESSONS if lesson[1] == "neuralink_simulator")
