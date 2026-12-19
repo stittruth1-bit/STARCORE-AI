@@ -3493,6 +3493,222 @@ def _make_information_lab_screen(go_back):
     return screen
 
 
+
+def _coda_arm_position(shoulder, elbow):
+    """Planar two-link arm, angles in degrees relative to horizontal/upper arm."""
+    from math import cos, sin, radians
+    a, b = radians(shoulder), radians(shoulder + elbow)
+    joint = (0.30 * cos(a), 0.30 * sin(a))
+    end = (joint[0] + 0.25 * cos(b), joint[1] + 0.25 * sin(b))
+    return joint, end
+
+
+def _coda_balance(lean, load_kg, load_offset, stance_cm):
+    """Static toy center-of-mass projection, not a walking controller."""
+    from math import radians, sin
+    mass = 50.0
+    body_x = 0.60 * sin(radians(lean))
+    center = (mass * body_x + load_kg * load_offset) / (mass + load_kg)
+    margin = stance_cm / 200.0 - abs(center)
+    return center, margin
+
+
+def _coda_step(distance, stopped, sensor_ok, margin):
+    """Advance a fictional robot by at most 0.10 m under a simple safety rule."""
+    if stopped or not sensor_ok or margin <= 0 or distance <= 0.30 + 1e-9:
+        return distance, True
+    return max(0.30, distance - 0.10), False
+
+
+def _make_coda_robotics_screen(go_back):
+    from kivy.graphics import Color, Line, Ellipse
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="coda_robotics_lab")
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    gold = (1, 0.75, 0.25, 1)
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+    panel.add_widget(_wrapped_label("CODA Robotics Lab", "22sp", accent, bold=True))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def lesson(value):
+        content.add_widget(_wrapped_label(value, "15sp", body))
+
+    def heading(value):
+        content.add_widget(_wrapped_label(value, "19sp", accent, bold=True))
+
+    def control(low, high, value, step):
+        label = _wrapped_label("", "16sp", body)
+        slider = Slider(min=low, max=high, value=value, step=step,
+                        size_hint_y=None, height=dp(44))
+        content.add_widget(label)
+        content.add_widget(slider)
+        return label, slider
+
+    def result():
+        label = _wrapped_label("", "16sp", accent, bold=True)
+        content.add_widget(label)
+        return label
+
+    def action(title, callback):
+        button = Button(text=title, size_hint_y=None, height=dp(48))
+        button.bind(on_release=callback)
+        content.add_widget(button)
+        return button
+
+    lesson("Virtual humanoid training bench. No real robot, camera, microphone, "
+           "motor, or external network is connected. All readings are simulated.")
+    heading("1. Robot arm - joint movement")
+    lesson("Move the shoulder and elbow. The cyan links represent a 30 cm upper "
+           "arm and a 25 cm forearm in a two-dimensional plane.")
+    shoulder_label, shoulder = control(-90, 90, 30, 1)
+    elbow_label, elbow = control(0, 135, 45, 1)
+    arm_view = Widget(size_hint_y=None, height=dp(210))
+    content.add_widget(arm_view)
+    arm_result = result()
+
+    def update_arm(*_):
+        joint, end = _coda_arm_position(shoulder.value, elbow.value)
+        shoulder_label.text = f"Shoulder: {shoulder.value:.0f} degrees"
+        elbow_label.text = f"Elbow: {elbow.value:.0f} degrees"
+        arm_result.text = (f"End position: {end[0]*100:.1f} cm horizontal, "
+                           f"{end[1]*100:.1f} cm vertical\n"
+                           f"Reach from shoulder: {hypot(*end)*100:.1f} cm")
+        scale = max(1, min(arm_view.width, arm_view.height) / 1.25)
+        x, y = arm_view.center
+        jx, jy = x + joint[0]*scale, y + joint[1]*scale
+        ex, ey = x + end[0]*scale, y + end[1]*scale
+        arm_view.canvas.clear()
+        with arm_view.canvas:
+            Color(0.35, 0.42, 0.50, 1)
+            Line(points=[arm_view.x, y, arm_view.right, y], width=1)
+            Line(points=[x, arm_view.y, x, arm_view.top], width=1)
+            Color(*accent)
+            Line(points=[x, y, jx, jy, ex, ey], width=3)
+            for px, py in ((x, y), (jx, jy)):
+                Ellipse(pos=(px-dp(5), py-dp(5)), size=(dp(10), dp(10)))
+            Color(*gold)
+            Ellipse(pos=(ex-dp(6), ey-dp(6)), size=(dp(12), dp(12)))
+
+    shoulder.bind(value=update_arm)
+    elbow.bind(value=update_arm)
+    arm_view.bind(pos=update_arm, size=update_arm)
+    update_arm()
+    lesson("This is forward kinematics: the joint angles determine the hand "
+           "position. It does not model torque, collisions or motor limits.")
+
+    heading("2. Balance and center of mass")
+    lesson("A virtual 50 kg robot stands still. Change its lean, load and "
+           "support width. The load is held 35 cm to the right of center.")
+    lean_label, lean = control(-30, 30, 0, 1)
+    load_label, load = control(0, 10, 0, 0.5)
+    stance_label, stance = control(10, 60, 40, 1)
+    balance_view = Widget(size_hint_y=None, height=dp(70))
+    content.add_widget(balance_view)
+    balance_result = result()
+
+    heading("3. Obstacle sensing and safety")
+    lesson("Set a fictional obstacle distance. Each step advances up to 10 cm. "
+           "The controller refuses motion when the sensor fails, static balance "
+           "is lost or the obstacle is within 30 cm. This is a teaching rule, "
+           "not a real-world safety distance.")
+    obstacle_label, obstacle = control(0.1, 2, 1.0, 0.1)
+    sensor = Spinner(text="Sensor online", values=("Sensor online", "Sensor fault"),
+                     size_hint_y=None, height=dp(48))
+    content.add_widget(sensor)
+    motion_result = result()
+    state = {"stopped": False}
+
+    def balance_values():
+        return _coda_balance(lean.value, load.value, 0.35, stance.value)
+
+    def update_status(*_):
+        _, margin = balance_values()
+        obstacle_label.text = f"Simulated obstacle distance: {obstacle.value:.2f} m"
+        if sensor.text == "Sensor fault" or margin <= 0 or obstacle.value <= 0.30 + 1e-9:
+            state["stopped"] = True
+        motion_result.text = ("STOPPED - reset required" if state["stopped"]
+                              else "READY - awaiting a simulated step")
+
+    def update_balance(*_):
+        center, margin = balance_values()
+        lean_label.text = f"Body lean: {lean.value:.0f} degrees"
+        load_label.text = f"Payload: {load.value:.1f} kg"
+        stance_label.text = f"Support width: {stance.value:.0f} cm"
+        status = "Inside support" if margin > 0 else "At or beyond support edge"
+        balance_result.text = (f"{status}\nCenter offset: {center*100:+.1f} cm | "
+                               f"Edge margin: {margin*100:+.1f} cm")
+        x, y = balance_view.center
+        scale = max(1, balance_view.width / 0.9)
+        half = stance.value / 200
+        balance_view.canvas.clear()
+        with balance_view.canvas:
+            Color(0.35, 0.42, 0.50, 1)
+            Line(points=[balance_view.x, y, balance_view.right, y], width=1)
+            Color(*accent)
+            Line(points=[x-half*scale, y, x+half*scale, y], width=5)
+            Color(*gold)
+            Ellipse(pos=(x+center*scale-dp(7), y-dp(7)), size=(dp(14), dp(14)))
+        update_status()
+
+    def step_robot(*_):
+        _, margin = balance_values()
+        new_distance, stopped = _coda_step(obstacle.value, state["stopped"],
+                                           sensor.text == "Sensor online", margin)
+        state["stopped"] = stopped
+        obstacle.value = new_distance
+        update_status()
+
+    def emergency_stop(*_):
+        state["stopped"] = True
+        update_status()
+
+    def reset_stop(*_):
+        state["stopped"] = False
+        update_status()
+
+    action("Simulate one step", step_robot)
+    stop_button = action("EMERGENCY STOP (virtual)", emergency_stop)
+    stop_button.background_color = (1, 0.25, 0.25, 1)
+    action("Reset stop - checks conditions", reset_stop)
+    lesson("A reset never moves the robot. Real humanoids need validated "
+           "dynamic balance, independent safety systems, supervision and tested "
+           "hardware controls. This static model cannot predict safe walking.")
+
+    for slider in (lean, load, stance):
+        slider.bind(value=update_balance)
+    balance_view.bind(size=update_balance, pos=update_balance)
+    obstacle.bind(value=update_status)
+    sensor.bind(text=update_status)
+    update_balance()
+
+    heading("4. Training challenge")
+    lesson("Keep the robot balanced, start 1 m from the obstacle and step "
+           "until it stops. Try a sensor fault, then restore the sensor and "
+           "reset. Notice that reset alone does not cause movement.")
+    feedback = result()
+    feedback.text = "Which action is safest when a sensor fails?"
+    action("Continue walking", lambda *_: setattr(feedback, "text",
+           "Incorrect. The controller cannot confirm the path is clear."))
+    action("Stop and check the sensor", lambda *_: setattr(feedback, "text",
+           "Correct. Stop movement, diagnose the fault and verify conditions."))
+    action("Ignore the fault", lambda *_: setattr(feedback, "text",
+           "Incorrect. A sensor fault must not be ignored."))
+    lesson("Offline Phase 1 of Project CODA. No Tesla or other proprietary "
+           "robot API is required or connected.")
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -3603,6 +3819,7 @@ def make_future_developments_screen(go_back):
     space_lessons = tuple(lesson for lesson in LESSONS
                           if lesson[1] != "neuralink_simulator")
     other_lessons = (
+        ("CODA Robotics Lab", "coda_robotics_lab", _make_coda_robotics_screen),
         ("Smart Home", "smart_home_lab", _make_smart_home_screen),
         ("Quantum Computing Lab", "quantum_computing_lab", _make_quantum_lab_screen),
         ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
