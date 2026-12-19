@@ -2729,6 +2729,7 @@ def _make_maths_academy_screen(go_back):
         b.bind(on_release=callback)
         parent.add_widget(b)
         return b
+    button("Open Division & Recall Lab", partial(_open_lesson, screen, "division_recall_lab", _make_division_recall_screen))
     heading("Learn and experiment")
     content.add_widget(_wrapped_label(
         "Pick a lesson. Read the idea, move the sliders and watch the worked "
@@ -2837,6 +2838,197 @@ def _make_maths_academy_screen(go_back):
     scroll.add_widget(content)
     panel.add_widget(scroll)
     back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    return screen
+
+
+def _division_facts(table):
+    """Repeated recall order, with focused practice on 4 and 6."""
+    order = (3, 5, 6, 4, 8, 7, 2, 9, 10, 12, 11, 1)
+    if table == "Mixed 4, 6, 7, 8":
+        return [(d, q) for q in order for d in (4, 6, 7, 8)]
+    divisor = int(table)
+    if not 2 <= divisor <= 12:
+        raise ValueError("Choose a divisor from 2 to 12.")
+    return [(divisor, q) for q in order]
+
+
+def _make_division_recall_screen(go_back):
+    from kivy.graphics import Color, Ellipse, Line
+    from kivy.uix.textinput import TextInput
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="division_recall_lab")
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
+    panel.add_widget(_wrapped_label("Division & Recall Lab", "22sp", accent, bold=True))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(_wrapped_label(
+        "Division asks how many times a number fits into another. Work at your "
+        "own pace. You can count, multiply, or use the visual hint. No timer.", "16sp", body))
+    tables = Spinner(text="4", values=tuple(str(i) for i in range(2, 13)) +
+                     ("Mixed 4, 6, 7, 8",), size_hint_y=None, height=dp(48))
+    content.add_widget(tables)
+    progress = _wrapped_label("", "16sp", accent, bold=True)
+    question = _wrapped_label("", "23sp", body, bold=True)
+    content.add_widget(progress)
+    content.add_widget(question)
+    entry = TextInput(multiline=False, input_filter="int", input_type="number",
+                      hint_text="Your answer", size_hint_y=None, height=dp(48),
+                      font_size="20sp")
+    content.add_widget(entry)
+    check = Button(text="Check answer", size_hint_y=None, height=dp(48))
+    content.add_widget(check)
+    feedback = _wrapped_label("", "16sp", body)
+    content.add_widget(feedback)
+    hint = Button(text="Show visual hint", size_hint_y=None, height=dp(48))
+    content.add_widget(hint)
+    graphic = Widget(size_hint_y=None, height=0)
+    content.add_widget(graphic)
+    hint_label = _wrapped_label("", "16sp", body)
+    content.add_widget(hint_label)
+    next_button = Button(text="Next question", size_hint_y=None, height=dp(48))
+    content.add_widget(next_button)
+    reset = Button(text="Restart practice", size_hint_y=None, height=dp(48))
+    content.add_widget(reset)
+    content.add_widget(_wrapped_label(
+        "Recall tip: practise a few minutes today, then try again tomorrow, "
+        "in three days and in a week. This session repeats missed or hinted "
+        "facts; review dates are suggestions, not scheduled reminders. "
+        "Practice results are kept only while this screen remains loaded.", "15sp", body))
+    queue = []
+    state = {"index": 0, "solved": 0, "streak": 0, "best": 0,
+             "correct": False, "hint": False, "mistake": False}
+    requeued = set()
+
+    def redraw(*_):
+        graphic.canvas.clear()
+        if not queue or not state["hint"] or graphic.height <= 0:
+            return
+        d, q = queue[state["index"]]
+        cols = min(4, d)
+        rows = (d + cols - 1) // cols
+        cell_w = max(1, graphic.width / cols)
+        cell_h = max(1, graphic.height / rows)
+        size = max(1, min(dp(10), (cell_w - dp(8)) / 5, (cell_h - dp(8)) / 4))
+        with graphic.canvas:
+            for group in range(d):
+                gx = graphic.x + (group % cols) * cell_w + dp(2)
+                gy = graphic.top - (group // cols + 1) * cell_h + dp(2)
+                Color(.45,.52,.62,1)
+                Line(rectangle=(gx,gy,max(1,cell_w-dp(4)),max(1,cell_h-dp(4))),width=1)
+                Color(*accent)
+                dot_cols = min(4,q)
+                dot_rows = (q+dot_cols-1)//dot_cols
+                pitch = size*1.2
+                for j in range(q):
+                    x = gx + (cell_w-dot_cols*pitch)/2 + (j%dot_cols)*pitch
+                    y = gy + (cell_h-dot_rows*pitch)/2 + (j//dot_cols)*pitch
+                    Ellipse(pos=(x,y),size=(size,size))
+    graphic.bind(pos=redraw,size=redraw)
+
+    def update_progress():
+        progress.text = (f"Question {state['index']+1} of {len(queue)} | "
+                         f"Independent streak: {state['streak']} | Best: {state['best']}")
+
+    def ask():
+        state.update(correct=False,hint=False,mistake=False)
+        graphic.height = 0
+        graphic.canvas.clear()
+        hint_label.text = ""
+        entry.text = ""
+        entry.disabled = False
+        check.disabled = False
+        hint.disabled = False
+        next_button.disabled = True
+        next_button.text = "Next question"
+        d,q = queue[state["index"]]
+        question.text = f"{d*q} divided by {d} = ?"
+        feedback.text = "How many times does the smaller number fit?"
+        update_progress()
+
+    def repeat_current():
+        fact = queue[state["index"]]
+        if fact not in requeued:
+            requeued.add(fact)
+            queue.append(fact)
+
+    def show_hint(*_):
+        if state["correct"]:
+            return
+        d,q = queue[state["index"]]
+        state["hint"] = True
+        state["streak"] = 0
+        repeat_current()
+        graphic.height = dp(205)
+        hint_label.text = f"{d*q} dots in {d} equal boxes. Count the dots in ONE box."
+        redraw()
+        update_progress()
+
+    def submit(*_):
+        if state["correct"]:
+            return
+        try:
+            value = int(entry.text.strip())
+        except ValueError:
+            feedback.text = "Enter a whole number first."
+            return
+        d,q = queue[state["index"]]
+        if value != q:
+            state["mistake"] = True
+            state["streak"] = 0
+            feedback.text = "Not quite. Try the visual hint or count in groups."
+            show_hint()
+            entry.text = ""
+            return
+        state["correct"] = True
+        state["solved"] += 1
+        if not state["hint"] and not state["mistake"]:
+            state["streak"] += 1
+            state["best"] = max(state["best"],state["streak"])
+        feedback.text = f"Correct! {d} x {q} = {d*q}, so {d*q} divided by {d} = {q}."
+        entry.disabled = True
+        entry.focus = False
+        check.disabled = True
+        hint.disabled = True
+        next_button.disabled = False
+        if state["index"] == len(queue)-1:
+            next_button.text = "Finish session"
+        update_progress()
+
+    def restart(*_):
+        queue[:] = _division_facts(tables.text)
+        requeued.clear()
+        state.update(index=0,solved=0,streak=0,best=0,correct=False,hint=False,mistake=False)
+        ask()
+
+    def advance(*_):
+        if not state["correct"]:
+            return
+        if state["index"] == len(queue)-1:
+            feedback.text = (f"Well done! {state['solved']} questions solved. "
+                             f"Best independent streak: {state['best']}. "
+                             "Take a break or restart when you're ready.")
+            next_button.disabled = True
+            return
+        state["index"] += 1
+        ask()
+
+    tables.bind(text=restart)
+    check.bind(on_release=submit)
+    entry.bind(on_text_validate=submit)
+    hint.bind(on_release=show_hint)
+    reset.bind(on_release=restart)
+    next_button.bind(on_release=advance)
+    restart()
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
     back.bind(on_release=go_back)
     panel.add_widget(back)
     screen.add_widget(panel)
@@ -3416,6 +3608,7 @@ def make_future_developments_screen(go_back):
         ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
         ("NVIDIA & AI Computing Lab", "nvidia_learning_lab", _make_nvidia_lab_screen),
         ("Mathematics Academy", "mathematics_academy", _make_maths_academy_screen),
+        ("Division & Recall Lab", "division_recall_lab", _make_division_recall_screen),
         ("TeraFab Simulator", "terafab_simulator", _make_terafab_screen),
     ) + tuple(
         lesson for lesson in LESSONS if lesson[1] == "neuralink_simulator")
