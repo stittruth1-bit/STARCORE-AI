@@ -3520,6 +3520,36 @@ def _coda_step(distance, stopped, sensor_ok, margin):
     return max(0.30, distance - 0.10), False
 
 
+def _coda_pick_and_place(state, command):
+    """Three-station, offline training model. No hardware I/O."""
+    arm, block = state
+    if command == "reset":
+        return ("home", "pickup"), "Ready. Move the arm to the pickup station."
+    if block == "tray":
+        return state, "Transfer complete. Reset to try again."
+    if command == "pickup":
+        if block == "held":
+            return state, "The block is held. Move to the tray next."
+        return ("pickup", block), "Above the block. Close the gripper."
+    if command == "close":
+        if block == "held":
+            return state, "The gripper is already holding the block."
+        if arm != "pickup":
+            return state, "Move to the pickup station before closing."
+        return (arm, "held"), "Block gripped. Move to the tray."
+    if command == "tray":
+        if block != "held":
+            return state, "Pick up the block first. The arm has not moved."
+        return ("tray", block), "Above the tray. Open the gripper to place the block."
+    if command == "open":
+        if block != "held":
+            return state, "The gripper is empty. Pick up the block first."
+        if arm != "tray":
+            return state, "Release blocked outside the tray. The block is still held."
+        return (arm, "tray"), "Pass! The block is in the tray."
+    return state, "Unknown command. Nothing moved."
+
+
 def _make_coda_robotics_screen(go_back):
     from kivy.graphics import Color, Line, Ellipse
     from kivy.uix.widget import Widget
@@ -3697,6 +3727,67 @@ def _make_coda_robotics_screen(go_back):
            "Correct. Stop movement, diagnose the fault and verify conditions."))
     action("Ignore the fault", lambda *_: setattr(feedback, "text",
            "Incorrect. A sensor fault must not be ignored."))
+
+    heading("5. Pick-and-place challenge")
+    lesson("Move one block from the pickup station to the tray. The simulator "
+           "only allows release above the tray. This is separate from the walking exercise.")
+    from kivy.graphics import Rectangle
+    transfer_view = Widget(size_hint_y=None, height=dp(112))
+    content.add_widget(transfer_view)
+    transfer_summary = result()
+    transfer_feedback = result()
+    transfer = {"state": ("home", "pickup")}
+
+    def draw_transfer(*_):
+        arm, block = transfer["state"]
+        x, y = transfer_view.pos
+        w, h = transfer_view.size
+        if w <= dp(24) or h <= dp(24):
+            return
+        stations = {"home": x + 0.12 * w, "pickup": x + 0.39 * w, "tray": x + 0.80 * w}
+        base, floor = stations["home"], y + h * 0.20
+        grip_x, grip_y = stations[arm], y + h * 0.53
+        jaw = dp(4) if block == "held" else dp(9)
+        cube = dp(12)
+        with transfer_view.canvas:
+            Color(*body)
+            for station in ("pickup", "tray"):
+                sx = stations[station]
+                Line(points=(sx - dp(15), floor, sx + dp(15), floor), width=1.3)
+            Color(*accent)
+            Line(points=(base, floor, base, y + h * 0.82,
+                         grip_x, y + h * 0.82, grip_x, grip_y), width=2)
+            Line(points=(grip_x - jaw, grip_y - dp(8), grip_x - jaw, grip_y,
+                         grip_x + jaw, grip_y, grip_x + jaw, grip_y - dp(8)), width=1.5)
+            Color(*gold)
+            block_x = grip_x if block == "held" else stations[block]
+            block_y = grip_y - cube if block == "held" else floor + dp(2)
+            Rectangle(pos=(block_x - cube / 2, block_y), size=(cube, cube))
+
+    def refresh_transfer():
+        arm, block = transfer["state"]
+        arm_text = {"home": "Home", "pickup": "Pickup station", "tray": "Tray"}
+        block_text = {"pickup": "At pickup", "held": "In gripper", "tray": "In tray"}
+        transfer_summary.text = f"Arm: {arm_text[arm]}   |   Block: {block_text[block]}"
+        transfer_view.canvas.clear()
+        draw_transfer()
+
+    def transfer_command(command, *_):
+        transfer["state"], transfer_feedback.text = _coda_pick_and_place(transfer["state"], command)
+        refresh_transfer()
+
+    def redraw_transfer(*_):
+        transfer_view.canvas.clear()
+        draw_transfer()
+
+    transfer_view.bind(pos=redraw_transfer, size=redraw_transfer)
+    action("Move to pickup", partial(transfer_command, "pickup"))
+    action("Close gripper", partial(transfer_command, "close"))
+    action("Move to tray", partial(transfer_command, "tray"))
+    action("Open gripper", partial(transfer_command, "open"))
+    action("Reset pick-and-place", partial(transfer_command, "reset"))
+    transfer_command("reset")
+
     lesson("Offline Phase 1 of Project CODA. No Tesla or other proprietary "
            "robot API is required or connected.")
 
