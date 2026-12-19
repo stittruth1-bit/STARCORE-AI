@@ -3800,6 +3800,302 @@ def _make_coda_robotics_screen(go_back):
     return screen
 
 
+class _CodaAutonomy:
+    """Deterministic, offline grid-world; never sends commands to hardware."""
+    width, height = 7, 6
+    dock = (0, 0)
+    fixed = frozenset({(2, 0), (2, 1), (2, 2), (4, 3), (4, 4)})
+    extra = (3, 3)
+    items = {"Red component": (6, 4), "Blue component": (4, 1)}
+
+    def __init__(self):
+        self.pos = self.dock
+        self.battery = 35
+        self.pending = dict(self.items)
+        self.carry = None
+        self.delivered = []
+        self.blocked = False
+        self.sensor = True
+        self.stopped = False
+        self.ticks = 0
+        self.status = "Ready. Start or step through a delivery mission."
+        self.route = []
+
+    @property
+    def walls(self):
+        return self.fixed | ({self.extra} if self.blocked else set())
+
+    def path(self, start, end):
+        from collections import deque
+        queue = deque([(start, [])])
+        seen = {start}
+        while queue:
+            cell, route = queue.popleft()
+            if cell == end:
+                return route
+            x, y = cell
+            for nxt in ((x+1, y), (x, y+1), (x-1, y), (x, y-1)):
+                if (0 <= nxt[0] < self.width and 0 <= nxt[1] < self.height
+                        and nxt not in seen and nxt not in self.walls):
+                    seen.add(nxt)
+                    queue.append((nxt, route + [nxt]))
+        return None
+
+    def halt(self, reason):
+        self.stopped = True
+        self.route = []
+        self.status = reason
+
+    def reset_stop(self):
+        if not self.sensor:
+            self.status = "Reset refused: restore the simulated sensor first."
+            return
+        self.stopped = False
+        self.status = "Stop reset. Movement requires Start or Step."
+
+    def toggle_obstacle(self):
+        if not self.blocked and self.pos == self.extra:
+            self.status = "Cannot add obstacle on the robot's current cell."
+            return
+        self.blocked = not self.blocked
+        self.route = []
+        self.status = "Obstacle map changed. Next step replans."
+
+    def tick(self):
+        if self.stopped or not self.sensor:
+            self.halt("STOPPED: safety latch or sensor fault.")
+            return False
+        if not self.pending and self.carry is None:
+            self.status = "MISSION COMPLETE: all components delivered."
+            self.route = []
+            return False
+        self.ticks += 1
+        home = self.path(self.pos, self.dock)
+        if home is None or self.battery < len(home):
+            self.halt("STOPPED: no safe route to charging dock.")
+            return False
+        if self.pos == self.dock and self.carry:
+            self.delivered.append(self.carry)
+            self.carry = None
+            self.status = "Component delivered at dock."
+            self.route = []
+            return True
+        if self.pos == self.dock and self.battery < 35:
+            self.battery = min(100, self.battery + 20)
+            self.status = "Charging at dock."
+            self.route = []
+            return True
+        candidates = []
+        if not self.carry:
+            for name, cell in self.pending.items():
+                outbound = self.path(self.pos, cell)
+                inbound = self.path(cell, self.dock)
+                if outbound is not None and inbound is not None:
+                    candidates.append((len(outbound), name, outbound, inbound))
+        candidates.sort(key=lambda entry: (entry[0], entry[1]))
+        if self.carry:
+            route, action = home, "Returning with " + self.carry
+        elif not candidates:
+            self.halt("STOPPED: no reachable component.")
+            return False
+        else:
+            _, name, outbound, inbound = candidates[0]
+            # One simulated energy unit per move and pick; retain 5 at dock.
+            required = len(outbound) + len(inbound) + 1 + 5
+            if self.battery < required:
+                if self.pos == self.dock:
+                    if self.battery >= 100:
+                        self.halt("STOPPED: mission exceeds battery capacity.")
+                        return False
+                    self.battery = min(100, self.battery + 20)
+                    self.status = "Charging before next delivery."
+                    return True
+                route, action = home, "Low battery: returning to dock"
+            elif not outbound:
+                self.carry = name
+                del self.pending[name]
+                self.battery -= 1
+                self.status = "Vision identified " + name + "; picked up."
+                self.route = inbound
+                return True
+            else:
+                route, action = outbound, "Navigating to " + name
+        if not route or self.battery < 1 or route[0] in self.walls:
+            self.halt("STOPPED: route unavailable.")
+            return False
+        self.pos = route[0]
+        self.battery -= 1
+        self.route = route[1:]
+        self.status = action
+        return True
+
+
+def _make_coda_autonomous_screen(go_back):
+    from kivy.clock import Clock
+    from kivy.graphics import Color, Rectangle, Ellipse, Line
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="coda_autonomous_lab")
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+    panel = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+    panel.add_widget(_wrapped_label("CODA Autonomous Robotics", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Offline simulation | no real robot or camera connected", "13sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    state = {"robot": _CodaAutonomy(), "event": None}
+
+    map_view = Widget(size_hint_y=None, height=dp(255))
+    content.add_widget(map_view)
+    content.add_widget(_wrapped_label("Cyan: CODA  |  Green: dock  |  Red/blue: components\nGrey: obstacle  |  Yellow: planned route", "13sp", body))
+    telemetry = _wrapped_label("", "15sp", body)
+    content.add_widget(telemetry)
+    battery = ProgressBar(max=100, value=35, size_hint_y=None, height=dp(18))
+    content.add_widget(battery)
+    status = _wrapped_label("", "16sp", accent, bold=True)
+    content.add_widget(status)
+
+    def draw(*_):
+        r = state["robot"]
+        cell = min(map_view.width / r.width, map_view.height / r.height)
+        ox = map_view.x + (map_view.width - r.width * cell) / 2
+        oy = map_view.y + (map_view.height - r.height * cell) / 2
+        def rect_at(p, color):
+            x, y = p
+            Color(*color)
+            Rectangle(pos=(ox+x*cell+1, oy+y*cell+1),
+                      size=(max(0, cell-2), max(0, cell-2)))
+        map_view.canvas.clear()
+        with map_view.canvas:
+            for x in range(r.width):
+                for y in range(r.height):
+                    rect_at((x, y), (0.11, 0.17, 0.23, 1))
+            rect_at(r.dock, (0.12, 0.53, 0.26, 1))
+            for wall in r.walls:
+                rect_at(wall, (0.40, 0.45, 0.51, 1))
+            if r.route:
+                Color(1, 0.83, 0.24, 1)
+                points = []
+                for x, y in [r.pos] + r.route:
+                    points.extend((ox+(x+.5)*cell, oy+(y+.5)*cell))
+                Line(points=points, width=2)
+            for name, (x, y) in r.pending.items():
+                Color(*( (0.95, 0.26, 0.35, 1) if name.startswith("Red")
+                         else (0.25, 0.48, 1, 1)))
+                Ellipse(pos=(ox+(x+.25)*cell, oy+(y+.25)*cell), size=(cell*.5, cell*.5))
+            x, y = r.pos
+            Color(*( (1, 0.24, 0.24, 1) if r.stopped else accent))
+            Ellipse(pos=(ox+(x+.15)*cell, oy+(y+.15)*cell), size=(cell*.7, cell*.7))
+            Color(0.06, 0.12, 0.18, 1)
+            Rectangle(pos=(ox+(x+.32)*cell, oy+(y+.48)*cell), size=(cell*.36, cell*.11))
+
+    def refresh(*_):
+        r = state["robot"]
+        battery.value = r.battery
+        telemetry.text = (f"Position: {r.pos}   |   Battery: {r.battery}%\n"
+                          f"Delivered: {len(r.delivered)}/{len(r.items)}   |   Steps: {r.ticks}\n"
+                          f"Payload: {r.carry or 'None'}\n"
+                          f"Simulated vision: {'ONLINE' if r.sensor else 'FAULT'}\n"
+                          f"Safety latch: {'STOPPED' if r.stopped else 'READY'}")
+        status.text = r.status
+        draw()
+
+    def pause(*_):
+        if state["event"] is not None:
+            state["event"].cancel()
+            state["event"] = None
+
+    def step(*_):
+        pause()
+        state["robot"].tick()
+        refresh()
+
+    def automatic(_dt):
+        if not state["robot"].tick():
+            pause()
+        refresh()
+
+    def start(*_):
+        r = state["robot"]
+        if r.stopped or not r.sensor:
+            r.status = "Cannot start: clear the sensor fault and reset the stop."
+        elif state["event"] is None:
+            state["event"] = Clock.schedule_interval(automatic, 0.38)
+            r.status = "Autonomous mission running."
+        refresh()
+
+    def emergency(*_):
+        pause()
+        state["robot"].halt("EMERGENCY STOP latched. Reset required.")
+        refresh()
+
+    def restore(*_):
+        pause()
+        state["robot"].reset_stop()
+        refresh()
+
+    def sensor_fault(*_):
+        pause()
+        r = state["robot"]
+        r.sensor = not r.sensor
+        if not r.sensor:
+            r.halt("SENSOR FAULT: movement stopped.")
+        else:
+            r.status = "Sensor online. Reset stop before restarting."
+        refresh()
+
+    def obstacle(*_):
+        state["robot"].toggle_obstacle()
+        refresh()
+
+    def reset(*_):
+        pause()
+        state["robot"] = _CodaAutonomy()
+        refresh()
+
+    def action(text, callback, color=None):
+        btn = Button(text=text, size_hint_y=None, height=dp(48))
+        if color:
+            btn.background_color = color
+        btn.bind(on_release=callback)
+        content.add_widget(btn)
+
+    action("Start autonomous mission", start, (0.3, 0.8, 0.5, 1))
+    action("Single step", step)
+    def pause_button(*_):
+        pause()
+        state["robot"].status = "Paused. Start or step to continue."
+        refresh()
+    action("Pause mission", pause_button)
+    action("EMERGENCY STOP (virtual)", emergency, (1, 0.25, 0.25, 1))
+    action("Toggle simulated sensor fault", sensor_fault)
+    action("Reset safety stop", restore)
+    action("Add / remove obstacle", obstacle)
+    action("Reset mission", reset)
+    content.add_widget(_wrapped_label(
+        "Mission: locate both components, plan a collision-free route, pick them up "
+        "and return to the dock. Try adding an obstacle while running, or injecting "
+        "a sensor fault. The controller must stop on a fault and replan around obstacles. "
+        "Vision is simulated from known object locations, not actual image recognition. "
+        "Battery units and motion are educational estimates, not hardware specifications.",
+        "14sp", body))
+    map_view.bind(pos=draw, size=draw)
+    screen.bind(on_leave=pause)
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    def leave(button):
+        pause()
+        go_back(button)
+    back.bind(on_release=leave)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    refresh()
+    return screen
+
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -3911,6 +4207,7 @@ def make_future_developments_screen(go_back):
                           if lesson[1] != "neuralink_simulator")
     other_lessons = (
         ("CODA Robotics Lab", "coda_robotics_lab", _make_coda_robotics_screen),
+        ("CODA Autonomous Robotics", "coda_autonomous_lab", _make_coda_autonomous_screen),
         ("Smart Home", "smart_home_lab", _make_smart_home_screen),
         ("Quantum Computing Lab", "quantum_computing_lab", _make_quantum_lab_screen),
         ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
