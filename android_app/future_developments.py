@@ -6152,7 +6152,232 @@ def _make_cassini_screen(go_back):
     return screen
 
 
+# James Webb Space Telescope - offline optics and astronomy lesson.
+def _webb_redshift(rest_um, z):
+    return rest_um * (1 + z)
+
+
+def _webb_resolution(wavelength_um, diameter_m):
+    """Rayleigh criterion for an ideal circular aperture, in arcseconds."""
+    return 1.22 * wavelength_um * 1e-6 / diameter_m * 206264.806247
+
+
+def _webb_interference(opd_nm, wavelength_um):
+    """Normalised on-axis intensity for two equal coherent beams."""
+    from math import cos, pi
+    return cos(pi * opd_nm / (wavelength_um * 1000)) ** 2
+
+
+def _webb_transit_depth(planet_radius, star_radius):
+    return 100 * (planet_radius / star_radius) ** 2
+
+
+def _make_webb_screen(go_back):
+    from math import sin, cos, pi
+    from kivy.graphics import Color, Rectangle, Line, Ellipse, Triangle
+    from kivy.uix.widget import Widget
+
+    screen=Screen(name="webb_telescope_lab")
+    accent,body,gold=(0,.875,1,1),(.89,.92,.96,1),(1,.77,.29,1)
+    panel=BoxLayout(orientation="vertical",padding=dp(14),spacing=dp(8))
+    panel.add_widget(_wrapped_label("James Webb Telescope","23sp",accent,bold=True))
+    panel.add_widget(_wrapped_label("Infrared Astronomy & Optics Lab | Offline","13sp",body))
+    scroll=ScrollView(do_scroll_x=False)
+    content=BoxLayout(orientation="vertical",spacing=dp(9),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def label(s,c=body,b=False,size="15sp"):
+        w=_wrapped_label(s,size,c,bold=b)
+        content.add_widget(w)
+        return w
+    def heading(s):
+        return label(s,accent,True,"18sp")
+    def slider(lo,hi,value,step):
+        w=Slider(min=lo,max=hi,value=value,step=step,size_hint_y=None,height=dp(44))
+        content.add_widget(w)
+        return w
+    def picture(height):
+        w=Widget(size_hint_y=None,height=dp(height))
+        content.add_widget(w)
+        return w
+    def button(s,cb):
+        w=Button(text=s,size_hint_y=None,height=dp(48))
+        w.bind(on_release=cb)
+        content.add_widget(w)
+        return w
+
+    heading("1. Observatory engineering")
+    mirror=picture(175)
+    def draw_mirror(*_):
+        r=max(1,min(mirror.width/11,mirror.height/10))
+        cx,cy=mirror.center_x,mirror.center_y
+        mirror.canvas.clear()
+        with mirror.canvas:
+            Color(.06,.10,.17,1)
+            Rectangle(pos=mirror.pos,size=mirror.size)
+            # Two concentric rings of hexagons: six plus twelve.
+            for q in range(-2,3):
+                for s in range(-2,3):
+                    if max(abs(q),abs(s),abs(q+s))>2 or (q==0 and s==0):
+                        continue
+                    x=cx+r*sqrt(3)*(q+s/2)
+                    y=cy+r*1.5*s
+                    corners=[(x+.94*r*cos(pi/6+j*pi/3),y+.94*r*sin(pi/6+j*pi/3)) for j in range(6)]
+                    Color(.80,.57,.19,1) if (q+s)%2 else Color(.95,.72,.28,1)
+                    for j in range(6):
+                        a,b=corners[j],corners[(j+1)%6]
+                        Triangle(points=[x,y,a[0],a[1],b[0],b[1]])
+                    Color(.98,.86,.56,1)
+                    Line(points=[coord for corner in corners for coord in corner],close=True,width=1)
+            Color(.60,.63,.70,1)
+            Line(points=[cx-r,cy,cx+r,cy],width=1)
+    mirror.bind(pos=draw_mirror,size=draw_mirror)
+    label("Webb's 6.5-metre primary mirror has 18 gold-coated hexagonal segments. This schematic shows the segmented aperture, not the full telescope.")
+    label("Webb launched on 25 December 2021. It operates around the Sun–Earth L2 region, about 1.5 million km from Earth. Its five-layer sunshield keeps the optics cold and reduces interfering heat.")
+
+    heading("2. Align the mirror")
+    label("Mirror alignment makes light from separate segments add coherently. This two-beam exercise varies the optical path difference (OPD) between two ideal segments. It is not a full 18-segment wavefront model.")
+    opd_label=label("")
+    opd=slider(-1000,1000,500,25)
+    wave_label=label("")
+    wave=slider(.6,5,2,.1)
+    focus=picture(105)
+    alignment_result=label("",accent,True,"16sp")
+    def update_alignment(*_):
+        value=_webb_interference(opd.value,wave.value)
+        opd_label.text=f"Optical path difference: {opd.value:+.0f} nm"
+        wave_label.text=f"Wavelength: {wave.value:.1f} micrometres"
+        alignment_result.text=f"Two-beam central intensity: {value*100:.1f}% of ideal"
+        focus.canvas.clear()
+        with focus.canvas:
+            Color(.06,.10,.17,1)
+            Rectangle(pos=focus.pos,size=focus.size)
+            x,y=focus.center_x,focus.center_y
+            Color(.2+.8*value,.18+.68*value,.1+.52*value,1)
+            Ellipse(pos=(x-dp(16),y-dp(16)),size=(dp(32),dp(32)))
+            Color(*gold)
+            Line(circle=(x,y,dp(22)),width=1)
+            Color(.23,.32,.42,1)
+            Rectangle(pos=(focus.x+dp(10),focus.y+dp(8)),size=(max(1,focus.width-dp(20)),dp(9)))
+            Color(*accent)
+            Rectangle(pos=(focus.x+dp(10),focus.y+dp(8)),size=(max(1,focus.width-dp(20))*value,dp(9)))
+    opd.bind(value=update_alignment)
+    wave.bind(value=update_alignment)
+    focus.bind(pos=update_alignment,size=update_alignment)
+    button("Set optical paths equal",lambda *_:setattr(opd,"value",0))
+    label("Intensity can also peak when the paths differ by a whole wavelength. Real Webb alignment corrects the wavefront over many segments and wavelengths; a single bright spot alone does not prove perfect alignment.")
+
+    heading("3. Redshift laboratory")
+    label("As the universe expands, light from distant galaxies can arrive with a longer wavelength than it had when emitted.")
+    rest_label=label("")
+    rest=slider(.1,.8,.2,.01)
+    z_label=label("")
+    z=slider(0,15,8,.1)
+    spectrum=picture(100)
+    spectrum_result=label("",accent,True,"16sp")
+    def update_redshift(*_):
+        observed=_webb_redshift(rest.value,z.value)
+        rest_label.text=f"Emitted wavelength: {rest.value:.2f} micrometres"
+        z_label.text=f"Cosmological redshift z = {z.value:.1f}"
+        band="Within Webb's nominal wavelength coverage" if .6<=observed<=28.5 else "Outside Webb's nominal wavelength coverage"
+        spectrum_result.text=(f"Observed wavelength: {observed:.2f} micrometres\n"
+                              f"Stretch factor: {1+z.value:.1f} times\n{band}")
+        spectrum.canvas.clear()
+        with spectrum.canvas:
+            Color(.06,.10,.17,1)
+            Rectangle(pos=spectrum.pos,size=spectrum.size)
+            left=spectrum.x+dp(12)
+            width=max(1,spectrum.width-dp(24))
+            y=spectrum.center_y
+            Color(.18,.29,.40,1)
+            Rectangle(pos=(left+width*.6/13,y-dp(15)),size=(width*(13-.6)/13,dp(30)))
+            Color(.50,.58,.66,1)
+            Line(points=[left,y,left+width,y],width=1)
+            for v,c,h in ((rest.value,gold,18),(observed,accent,28)):
+                x=left+width*v/13
+                Color(*c)
+                Line(points=[x,y-dp(h),x,y+dp(h)],width=2)
+    rest.bind(value=update_redshift)
+    z.bind(value=update_redshift)
+    spectrum.bind(pos=update_redshift,size=update_redshift)
+    label("Gold = emitted wavelength; cyan = observed wavelength. Shaded region starts at 0.6 micrometres; chart spans 0–13 micrometres. Webb's full nominal range extends to 28.5 micrometres. Detectability also depends on brightness and instrument sensitivity.")
+
+    heading("4. Angular resolution")
+    label("Compare nominal diffraction limits for ideal circular 6.5 m and 2.4 m telescopes at the same wavelength. Smaller angles mean finer detail; real optics and detectors also matter.")
+    res_label=label("")
+    reswave=slider(.6,5,2,.1)
+    resout=label("",accent,True,"16sp")
+    def update_resolution(*_):
+        res_label.text=f"Wavelength: {reswave.value:.1f} micrometres"
+        a=_webb_resolution(reswave.value,6.5)
+        b=_webb_resolution(reswave.value,2.4)
+        resout.text=(f"6.5 m aperture: {a:.3f} arcseconds\n2.4 m aperture: {b:.3f} arcseconds\n"
+                     f"Nominal angular resolution improvement: {b/a:.2f} times")
+    reswave.bind(value=update_resolution)
+    heading("5. Observe an exoplanet transit")
+    label("A planet passing in front of a star blocks a fraction of its light. Model a uniform star and a central transit; ignore limb darkening and atmosphere.")
+    ratio_label=label("")
+    ratio=slider(.01,.20,.1,.01)
+    transit=picture(110)
+    transit_out=label("",accent,True,"16sp")
+    def update_transit(*_):
+        depth=_webb_transit_depth(ratio.value,1)
+        ratio_label.text=f"Planet radius / star radius: {ratio.value:.2f}"
+        transit_out.text=f"Transit depth: {depth:.3f}%\nRemaining starlight: {100-depth:.3f}%"
+        transit.canvas.clear()
+        with transit.canvas:
+            Color(.06,.10,.17,1)
+            Rectangle(pos=transit.pos,size=transit.size)
+            r=max(1,min(transit.height*.4,transit.width*.15))
+            cx,cy=transit.center_x,transit.center_y
+            Color(*gold)
+            Ellipse(pos=(cx-r,cy-r),size=(2*r,2*r))
+            Color(.05,.08,.12,1)
+            pr=r*ratio.value
+            Ellipse(pos=(cx-pr,cy-pr),size=(2*pr,2*pr))
+    ratio.bind(value=update_transit)
+    transit.bind(pos=update_transit,size=update_transit)
+
+    heading("6. Webb instruments")
+    instruments={
+        "NIRCam":"Near-infrared images of distant galaxies, stars and other targets.",
+        "NIRSpec":"Separates light into spectra, revealing chemical features and redshifts.",
+        "MIRI":"Mid-infrared imaging and spectroscopy of relatively cool objects and dusty regions.",
+        "NIRISS":"Near-infrared images and spectra, including exoplanet studies.",
+        "FGS":"Fine Guidance Sensor keeps the telescope precisely pointed; it is a guidance system."
+    }
+    chooser=Spinner(text="NIRCam",values=tuple(instruments),size_hint_y=None,height=dp(48))
+    content.add_widget(chooser)
+    instrument_text=label(instruments["NIRCam"])
+    chooser.bind(text=lambda _,s:setattr(instrument_text,"text",instruments[s]))
+    heading("7. Knowledge check")
+    label("Why does Webb observe primarily in infrared?")
+    feedback=label("Choose an answer.")
+    def check(correct,*_):
+        feedback.text=("Correct. Infrared opens a window on redshifted light, cooler objects and dusty regions."
+                       if correct else "Try again: infrared light has a longer wavelength than visible light.")
+    button("See redshifted and cooler objects",partial(check,True))
+    button("Visible light cannot travel in space",partial(check,False))
+    heading("References")
+    label("NASA Webb: https://science.nasa.gov/mission/webb/\n"
+          "NASA optical telescope element and science instrument documentation. "
+          "All calculations are ideal teaching models; no connection to the actual telescope.")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    draw_mirror()
+    update_alignment()
+    update_redshift()
+    update_resolution()
+    update_transit()
+    return screen
+
+
 LESSONS = (
+    ("James Webb Telescope", "webb_telescope_lab", _make_webb_screen),
     ("Cassini-Huygens Mission", "cassini_huygens_lab", _make_cassini_screen),
     ("Voyager 1 & 2", "voyager_interstellar_lab", _make_voyager_screen),
     ("New Horizons Mission", "new_horizons_mission", _make_new_horizons_screen),
