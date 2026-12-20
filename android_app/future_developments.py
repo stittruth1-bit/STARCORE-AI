@@ -6376,7 +6376,247 @@ def _make_webb_screen(go_back):
     return screen
 
 
+# Mars surface exploration - offline engineering activities.
+_MARS_GRID_SIZE = (6, 5)
+_MARS_START = (0, 0)
+_MARS_SAMPLE = (5, 4)
+_MARS_OBSTACLES = frozenset({(1,0),(1,1),(3,1),(3,2),(4,3),(2,3)})
+
+
+def _mars_route(start, goal, obstacles, size):
+    """Shortest collision-free four-neighbour route in a fictional grid."""
+    from collections import deque
+    if start in obstacles or goal in obstacles:
+        return []
+    if not all(0 <= x < size[0] and 0 <= y < size[1] for x,y in (start,goal)):
+        return []
+    queue=deque([start])
+    previous={start:None}
+    while queue:
+        x,y=queue.popleft()
+        current=(x,y)
+        if current==goal:
+            path=[]
+            while current is not None:
+                path.append(current)
+                current=previous[current]
+            return path[::-1]
+        for dx,dy in ((1,0),(0,1),(-1,0),(0,-1)):
+            nxt=(x+dx,y+dy)
+            if (0 <= nxt[0] < size[0] and 0 <= nxt[1] < size[1]
+                    and nxt not in obstacles and nxt not in previous):
+                previous[nxt]=current
+                queue.append(nxt)
+    return []
+
+
+def _mars_hover(mass_kg, disk_diameter_m, density, gravity=3.71):
+    """Ideal actuator-disk induced hover power; excludes all other losses."""
+    from math import pi
+    thrust=mass_kg*gravity
+    area=pi*(disk_diameter_m/2)**2
+    return thrust, thrust*sqrt(thrust/(2*density*area))
+
+
+def _mars_oxygen(rate_g_per_hour, time_hours):
+    oxygen=rate_g_per_hour*time_hours
+    return oxygen, oxygen*88/32
+
+
+def _make_mars_rover_screen(go_back):
+    from kivy.graphics import Color, Rectangle, Line, Ellipse
+    from kivy.uix.widget import Widget
+
+    screen=Screen(name="mars_perseverance_lab")
+    accent,body,gold=(0,.875,1,1),(.89,.92,.96,1),(1,.77,.29,1)
+    panel=BoxLayout(orientation="vertical",padding=dp(14),spacing=dp(8))
+    panel.add_widget(_wrapped_label("Mars Exploration Lab","23sp",accent,bold=True))
+    panel.add_widget(_wrapped_label("Perseverance • Ingenuity • MOXIE | Offline","13sp",body))
+    scroll=ScrollView(do_scroll_x=False)
+    content=BoxLayout(orientation="vertical",spacing=dp(9),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def label(s,c=body,bold=False,size="15sp"):
+        w=_wrapped_label(s,size,c,bold=bold)
+        content.add_widget(w)
+        return w
+    def heading(s):
+        return label(s,accent,True,"18sp")
+    def slider(lo,hi,value,step):
+        w=Slider(min=lo,max=hi,value=value,step=step,size_hint_y=None,height=dp(44))
+        content.add_widget(w)
+        return w
+    def button(s,cb):
+        w=Button(text=s,size_hint_y=None,height=dp(48))
+        w.bind(on_release=cb)
+        content.add_widget(w)
+        return w
+
+    heading("1. Explore Jezero Crater")
+    label("Perseverance launched in July 2020 and landed on 18 February 2021. It explores the ancient lake and delta in Jezero Crater, looking for clues to past habitability and collecting samples. Finding potentially habitable conditions does not establish that life existed.")
+    heading("2. Rover navigation challenge")
+    label("Drive the cyan rover to the gold sample site while avoiding dark obstacles. This fictional grid represents a local terrain problem, not real Martian topography.")
+    position=[_MARS_START]
+    traveled=[_MARS_START]
+    sample=[False]
+    rover_view=Widget(size_hint_y=None,height=dp(220))
+    content.add_widget(rover_view)
+    status=label("",accent,True,"16sp")
+    notice=label("Choose a direction or ask the onboard planner for one step.")
+
+    def redraw(*_):
+        cols,rows=_MARS_GRID_SIZE
+        cell=max(1,min((rover_view.width-dp(20))/cols,(rover_view.height-dp(20))/rows))
+        left=rover_view.center_x-cols*cell/2
+        bottom=rover_view.center_y-rows*cell/2
+        def center(p):
+            return left+(p[0]+.5)*cell,bottom+(p[1]+.5)*cell
+        rover_view.canvas.clear()
+        with rover_view.canvas:
+            Color(.14,.09,.075,1)
+            Rectangle(pos=rover_view.pos,size=rover_view.size)
+            for yy in range(rows):
+                for xx in range(cols):
+                    p=(xx,yy)
+                    if p in _MARS_OBSTACLES:
+                        Color(.24,.20,.18,1)
+                    else:
+                        Color(.58,.32,.20,1)
+                    Rectangle(pos=(left+xx*cell+1,bottom+yy*cell+1),size=(max(1,cell-2),max(1,cell-2)))
+            if len(traveled)>1:
+                Color(.90,.79,.61,1)
+                Line(points=[v for p in traveled for v in center(p)],width=1.5)
+            x,y=center(_MARS_SAMPLE)
+            Color(*gold)
+            Ellipse(pos=(x-.23*cell,y-.23*cell),size=(.46*cell,.46*cell))
+            if sample[0]:
+                Color(.30,.95,.45,1)
+                Line(circle=(x,y,.32*cell),width=2)
+            x,y=center(position[0])
+            Color(*accent)
+            Rectangle(pos=(x-.26*cell,y-.22*cell),size=(.52*cell,.44*cell))
+            Color(.12,.16,.19,1)
+            for dx in (-.29,.29):
+                for dy in (-.19,0,.19):
+                    Ellipse(pos=(x+dx*cell-.06*cell,y+dy*cell-.06*cell),size=(.12*cell,.12*cell))
+        route=_mars_route(position[0],_MARS_SAMPLE,_MARS_OBSTACLES,_MARS_GRID_SIZE)
+        remaining=f"{len(route)-1} steps" if route else "No accessible route"
+        status.text=(f"Steps driven: {len(traveled)-1} | Remaining best route: {remaining}\n"
+                     f"Sample: {'Collected' if sample[0] else 'Not collected'}")
+
+    def move(dx,dy,*_):
+        x,y=position[0]
+        p=(x+dx,y+dy)
+        if not (0<=p[0]<_MARS_GRID_SIZE[0] and 0<=p[1]<_MARS_GRID_SIZE[1]):
+            notice.text="Boundary reached. Choose another direction."
+        elif p in _MARS_OBSTACLES:
+            notice.text="Obstacle detected. Movement blocked."
+        else:
+            position[0]=p
+            traveled.append(p)
+            notice.text="Movement complete. Collect a sample when you reach the gold site."
+        redraw()
+
+    controls=BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(6))
+    for title,dx,dy in (("North",0,1),("South",0,-1),("West",-1,0),("East",1,0)):
+        w=Button(text=title)
+        w.bind(on_release=partial(move,dx,dy))
+        controls.add_widget(w)
+    content.add_widget(controls)
+
+    def auto_step(*_):
+        route=_mars_route(position[0],_MARS_SAMPLE,_MARS_OBSTACLES,_MARS_GRID_SIZE)
+        if len(route)>1:
+            move(route[1][0]-route[0][0],route[1][1]-route[0][1])
+            notice.text="Autonomous planner selected a shortest safe next step."
+        elif len(route)==1:
+            notice.text="Sample site reached. Tap Collect sample."
+        else:
+            notice.text="No safe route found."
+    def collect(*_):
+        if position[0]==_MARS_SAMPLE:
+            sample[0]=True
+            notice.text="Sample collected! Simulated mission objective complete."
+        else:
+            notice.text="Drive to the gold sample site first."
+        redraw()
+    def reset(*_):
+        position[0]=_MARS_START
+        traveled[:]=[_MARS_START]
+        sample[0]=False
+        notice.text="Mission reset."
+        redraw()
+    button("Autonomous next step",auto_step)
+    button("Collect sample",collect)
+    button("Reset rover",reset)
+    rover_view.bind(pos=redraw,size=redraw)
+
+    heading("3. Ingenuity helicopter physics")
+    label("Ingenuity performed the first powered, controlled flight on another planet on 19 April 2021. The 1.8 kg helicopter completed 72 flights. Mars has much weaker gravity but an extremely thin atmosphere.")
+    label("Experiment with an imaginary aircraft using an ideal hovering rotor disk. Actual rotorcraft need extra power for blade drag, motors, control and other losses.")
+    mass_label=label("")
+    mass=slider(.5,5,1.8,.1)
+    disk_label=label("")
+    disk=slider(.5,2,1.2,.1)
+    density_label=label("")
+    density=slider(.01,.03,.015,.001)
+    hover_result=label("",accent,True,"16sp")
+    def update_hover(*_):
+        thrust,power=_mars_hover(mass.value,disk.value,density.value)
+        mass_label.text=f"Aircraft mass: {mass.value:.1f} kg"
+        disk_label.text=f"Effective rotor disk diameter: {disk.value:.1f} m"
+        density_label.text=f"Air density: {density.value:.3f} kg/m³"
+        hover_result.text=(f"Lift required to hover: {thrust:.2f} N\n"
+                           f"Ideal induced hover power: {power:.1f} W\n"
+                           "Real required electrical power will be higher.")
+    for control in (mass,disk,density):
+        control.bind(value=update_hover)
+    label("Lower air density or a smaller rotor disk increases ideal induced power for the same lift. This is not a flight design tool.")
+
+    heading("4. MOXIE oxygen experiment")
+    label("MOXIE demonstrated oxygen production from carbon dioxide. NASA reports 122 grams of oxygen produced in 16 runs, with a peak rate of 12 grams per hour. The experiment ended in 2023.")
+    label("A simplified balanced reaction is 2 CO₂ → 2 CO + O₂. Calculate theoretical oxygen production and the minimum mass of pure carbon dioxide converted.")
+    rate_label=label("")
+    rate=slider(1,12,6,1)
+    time_label=label("")
+    duration=slider(.5,4,1,.5)
+    oxygen_result=label("",accent,True,"16sp")
+    def update_oxygen(*_):
+        oxygen,co2=_mars_oxygen(rate.value,duration.value)
+        rate_label.text=f"Assumed oxygen rate: {rate.value:.0f} g/h"
+        time_label.text=f"Run time: {duration.value:.1f} hours"
+        oxygen_result.text=(f"Model oxygen yield: {oxygen:.1f} g\n"
+                            f"Minimum pure CO₂ converted: {co2:.1f} g\n"
+                            "Actual feed, energy and purification depend on efficiency.")
+    rate.bind(value=update_oxygen)
+    duration.bind(value=update_oxygen)
+    label("This is a classroom mass-balance model only; not breathing equipment or a human life-support system.")
+
+    heading("5. Knowledge check")
+    label("Why is flying a helicopter on Mars difficult even though gravity is weaker?")
+    answer=label("Choose an answer.")
+    def check(correct,*_):
+        answer.text="Correct! Thin air makes lift more difficult to generate." if correct else "Try again. Mars has an atmosphere, but it is very thin."
+    button("Mars has very thin air",partial(check,True))
+    button("There is no gravity on Mars",partial(check,False))
+    heading("NASA references")
+    label("Mars 2020: https://science.nasa.gov/mission/mars-2020-perseverance/\n"
+          "Ingenuity: https://science.nasa.gov/mission/mars-2020-perseverance/ingenuity-mars-helicopter/\n"
+          "MOXIE: NASA mission completion report, September 2023. All simulations are offline and fictional, not live rover controls.")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    redraw()
+    update_hover()
+    update_oxygen()
+    return screen
+
+
 LESSONS = (
+    ("Mars Exploration Lab", "mars_perseverance_lab", _make_mars_rover_screen),
     ("James Webb Telescope", "webb_telescope_lab", _make_webb_screen),
     ("Cassini-Huygens Mission", "cassini_huygens_lab", _make_cassini_screen),
     ("Voyager 1 & 2", "voyager_interstellar_lab", _make_voyager_screen),
