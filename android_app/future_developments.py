@@ -7096,7 +7096,183 @@ def _make_pulsar_screen(go_back):
     return screen
 
 
+def _mars_base_budget(peak_kw, sun_hours, dust_percent, load_kw, water_kg, recycle_pct,
+                      oxygen_rate_g, oxygen_hours):
+    """Fictional daily energy and laboratory material balances; no crew safety model."""
+    sol_hours = 24 + 39/60 + 35/3600
+    generated = peak_kw * sun_hours * (1-dust_percent/100)
+    demand = load_kw * sol_hours
+    recovered = water_kg * recycle_pct / 100
+    oxygen = oxygen_rate_g * oxygen_hours / 1000
+    return generated, demand, generated-demand, recovered, water_kg-recovered, oxygen
+
+
+def _mars_signal_minutes(distance_million_km):
+    return distance_million_km * 1e6 / 299792.458 / 60
+
+
+def _make_mars_base_screen(go_back):
+    from kivy.graphics import Color, Rectangle, Line, Ellipse
+    from kivy.uix.widget import Widget
+    screen=Screen(name="mars_base_lab")
+    accent,body=(0,.875,1,1),(.89,.92,.96,1)
+    green,orange=(.35,1,.65,1),(1,.65,.30,1)
+    panel=BoxLayout(orientation="vertical",padding=dp(14),spacing=dp(8))
+    panel.add_widget(_wrapped_label("Mars Base Lab","24sp",accent,bold=True))
+    panel.add_widget(_wrapped_label("A fictional surface research station","14sp",body))
+    scroll=ScrollView(do_scroll_x=False)
+    content=BoxLayout(orientation="vertical",spacing=dp(9),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    def label(s,c=body,bold=False,size="15sp"):
+        w=_wrapped_label(s,size,c,bold=bold)
+        content.add_widget(w)
+        return w
+    def heading(s): return label(s,accent,True,"18sp")
+    def slider(lo,hi,v,step):
+        w=Slider(min=lo,max=hi,value=v,step=step,size_hint_y=None,height=dp(44))
+        content.add_widget(w)
+        return w
+    def button(s,cb):
+        w=Button(text=s,size_hint_y=None,height=dp(48))
+        w.bind(on_release=cb)
+        content.add_widget(w)
+        return w
+    def picture(h):
+        w=Widget(size_hint_y=None,height=dp(h))
+        content.add_widget(w)
+        return w
+
+    heading("1. Welcome to Mars")
+    label("Mars has a cold, thin atmosphere dominated by carbon dioxide, about 38% of Earth's surface gravity, "
+          "and a day (sol) of 24 hours 39 minutes 35 seconds. Water ice and dust storms are important "
+          "considerations for future exploration.")
+    scene=picture(145)
+    def draw_station(*_):
+        x,y,w,h=scene.x,scene.y,max(1,scene.width),max(1,scene.height)
+        scene.canvas.clear()
+        with scene.canvas:
+            Color(.12,.06,.12,1)
+            Rectangle(pos=(x,y),size=(w,h))
+            Color(.74,.29,.17,1)
+            Rectangle(pos=(x,y),size=(w,h*.32))
+            Color(1,.70,.38,1)
+            Ellipse(pos=(x+w*.79,y+h*.68),size=(h*.16,h*.16))
+            Color(.85,.87,.91,1)
+            Rectangle(pos=(x+w*.37,y+h*.32),size=(w*.30,h*.30))
+            Color(.5,.65,.76,1)
+            Line(rectangle=(x+w*.37,y+h*.32,w*.30,h*.30),width=1.4)
+            Color(.08,.22,.32,1)
+            Rectangle(pos=(x+w*.47,y+h*.40),size=(w*.10,h*.10))
+            for j in range(3):
+                px=x+w*(.05+j*.095)
+                Color(.10,.30,.50,1)
+                Rectangle(pos=(px,y+h*.36),size=(w*.075,h*.19))
+                Color(.44,.75,.95,1)
+                Line(rectangle=(px,y+h*.36,w*.075,h*.19),width=1)
+            Color(.85,.87,.91,1)
+            Line(points=[x+w*.74,y+h*.32,x+w*.74,y+h*.69],width=2)
+            Line(points=[x+w*.68,y+h*.64,x+w*.74,y+h*.69,x+w*.80,y+h*.64],width=2)
+    scene.bind(pos=draw_station,size=draw_station)
+    label("Illustration: solar array, research habitat and communications mast. This fictional station is not a blueprint.",size="13sp")
+    heading("2. Power and dust storm experiment")
+    label("Solar panel output depends on sunlight and dust. Compare ideal daily energy generation with a constant fictional electrical load.")
+    array_label=label("")
+    array=slider(5,50,30,1)
+    sun_label=label("")
+    sun=slider(1,10,6,.5)
+    dust_label=label("")
+    dust=slider(0,95,10,5)
+    load_label=label("")
+    load=slider(1,10,5,.5)
+    power_result=label("",accent,True,"16sp")
+    bars=picture(78)
+    label("Upper bar = generated energy; lower bar = model electrical demand. Both share the same scale.",size="13sp")
+    button("Clear sky scenario",lambda *_: setattr(dust,"value",0))
+    button("Severe dust scenario",lambda *_: setattr(dust,"value",80))
+    heading("3. Water recycling and oxygen experiment")
+    label("In this purely fictional laboratory process, water is collected and recycled. Model how much makeup water the process needs. "
+          "Separately, vary experimental oxygen output and run time, inspired by Mars 2020's MOXIE demonstration.")
+    water_label=label("")
+    water=slider(5,100,40,5)
+    recycle_label=label("")
+    recycle=slider(0,95,80,5)
+    oxygen_label=label("")
+    oxygen=slider(1,12,6,1)
+    runtime_label=label("")
+    runtime=slider(1,8,2,1)
+    material_result=label("",accent,True,"16sp")
+    label("These are laboratory material balances, NOT astronaut water or oxygen requirements. "
+          "No breathing system, pressure, storage, purification, radiation protection or safety qualification is represented.",
+          orange,True,"14sp")
+    def update_budget(*_):
+        gen,demand,balance,recovered,makeup,produced=_mars_base_budget(
+            array.value,sun.value,dust.value,load.value,water.value,recycle.value,oxygen.value,runtime.value)
+        array_label.text=f"Array peak power: {array.value:.0f} kW"
+        sun_label.text=f"Equivalent full-sun hours per sol: {sun.value:.1f}"
+        dust_label.text=f"Assumed dust-related energy loss: {dust.value:.0f}%"
+        load_label.text=f"Constant model load: {load.value:.1f} kW"
+        power_result.text=(f"Generated: {gen:.1f} kWh/sol\n"
+                           f"Demand: {demand:.1f} kWh/sol\n"
+                           f"Daily energy balance: {balance:+.1f} kWh/sol")
+        power_result.color=green if balance>=0 else orange
+        water_label.text=f"Laboratory water throughput: {water.value:.0f} kg/sol"
+        recycle_label.text=f"Assumed recovery: {recycle.value:.0f}%"
+        oxygen_label.text=f"Assumed oxygen experiment rate: {oxygen.value:.0f} g/h"
+        runtime_label.text=f"Lab run time: {runtime.value:.0f} hours"
+        material_result.text=(f"Water recovered: {recovered:.1f} kg/sol\n"
+                              f"Makeup water: {makeup:.1f} kg/sol\n"
+                              f"Experimental oxygen yield: {produced*1000:.0f} g")
+        x,y,w,h=bars.x+dp(8),bars.y+dp(8),max(1,bars.width-dp(16)),max(1,bars.height-dp(16))
+        scale=max(gen,demand,1)
+        bars.canvas.clear()
+        with bars.canvas:
+            Color(.035,.065,.12,1)
+            Rectangle(pos=bars.pos,size=bars.size)
+            Color(*accent)
+            Rectangle(pos=(x,y+h*.58),size=(w*gen/scale,h*.29))
+            Color(*orange)
+            Rectangle(pos=(x,y+h*.12),size=(w*demand/scale,h*.29))
+    for ctrl in (array,sun,dust,load,water,recycle,oxygen,runtime):
+        ctrl.bind(value=update_budget)
+    bars.bind(pos=update_budget,size=update_budget)
+    label("A daily surplus does not imply an operational habitat: nighttime supply, storage, power losses, redundancy and process energy need separate modelling.")
+    heading("4. Contact Earth")
+    label("Radio signals cannot travel faster than light. Change the hypothetical Earth–Mars distance and calculate the minimum signal delay.")
+    distance_label=label("")
+    distance=slider(55,400,225,5)
+    delay=label("",accent,True,"16sp")
+    def update_delay(*_):
+        mins=_mars_signal_minutes(distance.value)
+        distance_label.text=f"Earth–Mars distance: {distance.value:.0f} million km"
+        delay.text=f"One-way light time: {mins:.2f} minutes\nRound trip: {mins*2:.2f} minutes (excluding processing)"
+    distance.bind(value=update_delay)
+    label("This distance is a selectable teaching example, not today's orbital separation. Real communications can also be disrupted by solar interference.")
+    heading("5. Knowledge check")
+    label("What happens to solar energy production when dust blocks more sunlight, with everything else unchanged?")
+    feedback=label("Choose an answer.",accent,True)
+    def answer(correct,*_):
+        feedback.text=("Correct! Less sunlight means less solar energy generation."
+                       if correct else "Try again. Dust reduces the available sunlight.")
+    button("Solar output falls",partial(answer,True))
+    button("Solar output increases",partial(answer,False))
+    heading("NASA references")
+    label("https://science.nasa.gov/mars/facts/\n"
+          "https://ntrs.nasa.gov/citations/20220013418\n"
+          "See the Mars Exploration Lab for MOXIE and rover science. Offline classroom model, not real mission data.")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    draw_station()
+    update_budget()
+    update_delay()
+    return screen
+
+
 LESSONS = (
+    ("Mars Base Lab", "mars_base_lab", _make_mars_base_screen),
     ("Neutron Star & Pulsar Lab", "neutron_star_pulsar_lab", _make_pulsar_screen),
     ("Gravitational Wave Lab", "gravitational_wave_observatory", _make_gw_observatory_screen),
     ("Einstein Gravity Lab", "einstein_gravity_lab", _make_einstein_screen),
