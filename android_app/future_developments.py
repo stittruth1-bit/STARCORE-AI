@@ -5554,7 +5554,184 @@ def _make_ftl_screen(go_back):
 
 
 
+# New Horizons: self-contained educational simulation, no live telemetry.
+_NH_STAGES = (
+    ("19 Jan 2006 | Earth departure",
+     "An Atlas V launched the probe towards the outer Solar System.", 1.0),
+    ("28 Feb 2007 | Jupiter",
+     "A gravity assist increased its Sun-relative speed and shortened the journey to Pluto by about three years.", 5.2),
+    ("14 Jul 2015 | Pluto and Charon",
+     "The probe observed icy mountains, nitrogen ice plains and Pluto's thin atmosphere, and mapped its moons.", 33.0),
+    ("1 Jan 2019 | Arrokoth",
+     "The spacecraft visited a two-lobed Kuiper Belt object, a clue to how small bodies formed.", 44.0),
+    ("Beyond | Kuiper Belt",
+     "The probe can study distant objects, dust and the space environment as it travels outward.", 60.0),
+)
+
+_NH_INSTRUMENTS = {
+    "LORRI": "Long-range visible-light camera for detailed monochrome images.",
+    "Ralph": "Visible and infrared observations of surface colour and composition.",
+    "Alice": "Ultraviolet spectrometer for studying gases and atmospheres.",
+    "REX": "Radio science experiment that probes atmospheric properties and measures radio brightness.",
+    "SWAP": "Studies the solar wind and its interaction with planetary atmospheres.",
+    "PEPSSI": "Measures populations of energetic particles.",
+    "Student Dust Counter": "Measures impacts from interplanetary dust grains.",
+}
+
+
+def _nh_communication(distance_au, kilobytes, bits_per_second):
+    """Geometric Earth-to-probe range, decimal KB, fixed rate and ideal link."""
+    one_way = distance_au * 149597870.7 / 299792.458 / 3600
+    transmission = kilobytes * 8000 / bits_per_second / 3600
+    return one_way, 2 * one_way, transmission, 2 * one_way + transmission
+
+
+def _make_new_horizons_screen(go_back):
+    from kivy.graphics import Color, Rectangle, Ellipse, Line
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="new_horizons_mission")
+    accent, body, gold = (0,.875,1,1), (.89,.92,.96,1), (1,.77,.29,1)
+    panel = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+    panel.add_widget(_wrapped_label("New Horizons", "23sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("NASA mission | Offline learning simulation", "13sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(9), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(s):
+        content.add_widget(_wrapped_label(s, "18sp", accent, bold=True))
+
+    def paragraph(s):
+        label = _wrapped_label(s, "15sp", body)
+        content.add_widget(label)
+        return label
+
+    def slider(lo, hi, value, step):
+        label = paragraph("")
+        control = Slider(min=lo, max=hi, value=value, step=step,
+                         size_hint_y=None, height=dp(44))
+        content.add_widget(control)
+        return label, control
+
+    heading("1. Explore the trajectory")
+    paragraph("Step through mission milestones. The diagram shows approximate distance from the Sun in AU, not the real 3D flight path or live position. One AU is about 150 million km.")
+    stage_index = [0]
+    stage_title = _wrapped_label("", "17sp", gold, bold=True)
+    content.add_widget(stage_title)
+    stage_info = paragraph("")
+    diagram = Widget(size_hint_y=None, height=dp(110))
+    content.add_widget(diagram)
+    bar = ProgressBar(max=len(_NH_STAGES)-1, value=0, size_hint_y=None, height=dp(12))
+    content.add_widget(bar)
+    buttons = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+    previous = Button(text="Previous")
+    following = Button(text="Next stage")
+    buttons.add_widget(previous)
+    buttons.add_widget(following)
+    content.add_widget(buttons)
+
+    def redraw(*_):
+        index = stage_index[0]
+        title, explanation, radius = _NH_STAGES[index]
+        stage_title.text = title
+        stage_info.text = explanation + f"\nIllustrative Sun distance: {radius:g} AU"
+        bar.value = index
+        previous.disabled = index == 0
+        following.disabled = index == len(_NH_STAGES)-1
+        left, right = diagram.x + dp(15), diagram.right - dp(15)
+        width = max(1, right-left)
+        y = diagram.center_y
+        diagram.canvas.clear()
+        with diagram.canvas:
+            Color(.06,.12,.20,1)
+            Rectangle(pos=diagram.pos, size=diagram.size)
+            Color(.36,.48,.58,1)
+            Line(points=[left,y,right,y], width=1.3)
+            # Approximate heliocentric distances, displayed on a linear scale.
+            for tick in (0,10,20,30,40,50,60):
+                x = left + width*tick/60
+                Line(points=[x,y-dp(5),x,y+dp(5)], width=1)
+            Color(*gold)
+            Ellipse(pos=(left-dp(7),y-dp(7)), size=(dp(14),dp(14)))
+            Color(.5,.64,.77,1)
+            for au in (5.2,33,44):
+                x = left + width*au/60
+                Ellipse(pos=(x-dp(4),y-dp(4)),size=(dp(8),dp(8)))
+            x = left + width*radius/60
+            Color(*accent)
+            Line(points=[left,y-dp(18),x,y-dp(18),x,y-dp(7)],width=2)
+            Ellipse(pos=(x-dp(5),y-dp(5)),size=(dp(10),dp(10)))
+
+    def move(delta, *_):
+        stage_index[0] = min(len(_NH_STAGES)-1,max(0,stage_index[0]+delta))
+        redraw()
+
+    previous.bind(on_release=partial(move,-1))
+    following.bind(on_release=partial(move,1))
+    diagram.bind(pos=redraw,size=redraw)
+    paragraph("Gold = Sun | Grey = encounter distance markers | Cyan = selected milestone. Scale: 0 to 60 AU.")
+
+    heading("2. Science instruments")
+    paragraph("Choose an instrument to discover what it measures.")
+    instruments = Spinner(text="LORRI", values=tuple(_NH_INSTRUMENTS),
+                          size_hint_y=None,height=dp(48))
+    content.add_widget(instruments)
+    instrument_info = paragraph(_NH_INSTRUMENTS["LORRI"])
+    instruments.bind(text=lambda _, value: setattr(instrument_info,"text",_NH_INSTRUMENTS[value]))
+
+    heading("3. Deep-space communication")
+    paragraph("Signals travel at light speed. Select the Earth-to-probe distance, photo size and model data rate. These inputs are hypothetical and are not current spacecraft values.")
+    dl, distance = slider(1,80,32,.5)
+    sl, photo = slider(10,1000,500,10)
+    rl, rate = slider(100,2000,1000,100)
+    results = _wrapped_label("", "16sp", accent, bold=True)
+    content.add_widget(results)
+    def update_link(*_):
+        dl.text = f"Earth-to-probe distance: {distance.value:g} AU ({distance.value*149.5978707:,.0f} million km)"
+        sl.text = f"Photo size: {photo.value:g} KB"
+        rl.text = f"Downlink rate: {rate.value:g} bits/second"
+        outbound, round_trip, transfer, total = _nh_communication(distance.value,photo.value,rate.value)
+        results.text = (f"Command reaches probe: {outbound:.2f} hours\n"
+                        f"Earliest immediate acknowledgement: {round_trip:.2f} hours\n"
+                        f"Photo transmission duration: {transfer:.2f} hours\n"
+                        f"Earliest complete photo: {total:.2f} hours")
+    for control in (distance,photo,rate):
+        control.bind(value=update_link)
+    paragraph("The total assumes the probe can start sending the photo immediately after receiving a command. Real missions must schedule observations, antenna access, data processing, and error correction.")
+
+    heading("4. Spacecraft engineering")
+    paragraph("A radioisotope thermoelectric generator converts heat from radioactive decay into electricity. Power was about 250 W at launch and about 200 W at the Pluto encounter. The high-gain antenna sends data to Earth; stored commands and onboard fault protection are vital because controllers cannot respond instantly.")
+    heading("5. Quick knowledge check")
+    paragraph("Why couldn't mission controllers steer New Horizons in real time during the Pluto flyby?")
+    feedback = paragraph("Choose an answer.")
+    for answer, correct in (
+        ("Signals take hours to travel.", True),
+        ("Radio waves cannot travel in space.", False),
+        ("Pluto blocks gravity everywhere.", False),
+    ):
+        b = Button(text=answer, size_hint_y=None,height=dp(48))
+        def check(_, choice=correct):
+            feedback.text = ("Correct! The spacecraft must execute planned commands autonomously."
+                             if choice else "Try again: think about the speed of radio signals.")
+        b.bind(on_release=check)
+        content.add_widget(b)
+    heading("Reference")
+    paragraph("NASA New Horizons mission: https://science.nasa.gov/mission/new-horizons/\n"
+              "Historical milestones are factual; distances, trajectory and link calculations are simplified teaching models.")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    redraw()
+    update_link()
+    return screen
+
+
 LESSONS = (
+    ("New Horizons Mission", "new_horizons_mission", _make_new_horizons_screen),
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
     ("Spacecraft Command Centre", "spacecraft_command_centre", _make_command_centre_screen),
