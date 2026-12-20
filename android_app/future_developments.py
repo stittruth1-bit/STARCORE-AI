@@ -5352,6 +5352,208 @@ def _make_antimatter_propulsion_screen(go_back):
 
 
 
+def _ftl_expansion(distance_bly, hubble=70.0):
+    """Present-epoch recession rate for an assumed proper distance."""
+    if distance_bly < 0 or hubble <= 0:
+        raise ValueError("Invalid distance or expansion rate")
+    c = 299792.458
+    mpc = distance_bly*1000/3.261563777
+    return hubble*mpc/c, c/hubble*3.261563777/1000
+
+
+def _ftl_medium(n, beta):
+    """Phase speed in an ideal nondispersive transparent medium."""
+    from math import acos, degrees
+    if n < 1 or not 0 <= beta < 1:
+        raise ValueError("Invalid refractive index or sublight particle speed")
+    threshold=1/n
+    angle=degrees(acos(1/(n*beta))) if beta>threshold else None
+    return threshold,angle
+
+
+def _ftl_shortcut(distance, beta, fraction):
+    """Fictional route-length exercise, not a spacetime metric."""
+    if distance<=0 or not 0<beta<1 or not 0<fraction<=1:
+        raise ValueError("Invalid route parameters")
+    return distance/beta,distance*fraction/beta,beta/fraction
+
+
+def _make_ftl_screen(go_back):
+    from kivy.graphics import Color, Rectangle, Ellipse, Line
+    from kivy.uix.widget import Widget
+
+    screen=Screen(name="faster_than_light_lab")
+    accent=(0,.875,1,1)
+    body=(.89,.92,.96,1)
+    gold=(1,.77,.29,1)
+    panel=BoxLayout(orientation="vertical",padding=dp(14),spacing=dp(8))
+    panel.add_widget(_wrapped_label("Faster-than-Light & Spacetime","22sp",accent,bold=True))
+    panel.add_widget(_wrapped_label("Established physics vs speculative travel | Offline","13sp",body))
+    scroll=ScrollView(do_scroll_x=False)
+    content=BoxLayout(orientation="vertical",spacing=dp(9),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(s):
+        content.add_widget(_wrapped_label(s,"18sp",accent,bold=True))
+    def paragraph(s):
+        content.add_widget(_wrapped_label(s,"15sp",body))
+    def slider(lo,hi,value,step):
+        label=_wrapped_label("","15sp",body)
+        s=Slider(min=lo,max=hi,value=value,step=step,size_hint_y=None,height=dp(44))
+        content.add_widget(label)
+        content.add_widget(s)
+        return label,s
+    def result():
+        lab=_wrapped_label("","16sp",accent,bold=True)
+        content.add_widget(lab)
+        return lab
+    def graph(height=105):
+        v=Widget(size_hint_y=None,height=dp(height))
+        content.add_widget(v)
+        return v
+    def draw_bars(view, values, maxval=1, threshold=None):
+        # Values are labelled by adjacent text; rows correspond to that order.
+        colors=(accent,gold)
+        view.canvas.clear()
+        with view.canvas:
+            Color(.07,.13,.21,1)
+            Rectangle(pos=view.pos,size=view.size)
+            left=view.x+dp(12)
+            width=max(1,view.width-dp(24))
+            row=view.height/(len(values)+1)
+            for i,value in enumerate(values):
+                y=view.top-row*(i+1)
+                Color(.22,.32,.42,1)
+                Rectangle(pos=(left,y),size=(width,dp(12)))
+                Color(*colors[i%len(colors)])
+                Rectangle(pos=(left,y),size=(width*max(0,min(1,value/maxval)),dp(12)))
+            if threshold is not None:
+                Color(.95,.95,.95,1)
+                x=left+width*threshold/maxval
+                Line(points=[x,view.y+dp(8),x,view.top-dp(8)],width=1.2)
+
+    paragraph("In a vacuum, light travels at exactly 299,792,458 m/s. "
+              "No established experiment allows a massive object or usable message to travel locally faster than c.")
+
+    heading("1. Expansion of space — established")
+    paragraph("The distance between faraway galaxies increases as space expands. "
+              "At the present epoch, sufficiently distant comoving galaxies can have recession rates above c. "
+              "This is not a local speed through space.")
+    dlab,distance=slider(0,30,15,.5)
+    hlab,hubble=slider(60,80,70,1)
+    expansion=result()
+    expansion_view=graph(130)
+    def update_expansion(*_):
+        speed,radius=_ftl_expansion(distance.value,hubble.value)
+        dlab.text=f"Present proper distance: {distance.value:.1f} billion light-years"
+        hlab.text=f"Assumed Hubble constant: {hubble.value:.0f} km/s/Mpc"
+        expansion.text=(f"Recession rate: {speed:.3f} c\n"
+                        f"Distance where recession rate = c: {radius:.2f} billion light-years\n"
+                        +("Above c due to expanding space" if speed>1 else
+                          "At or below c in this model"))
+        v=expansion_view
+        v.canvas.clear()
+        with v.canvas:
+            Color(.07,.13,.21,1)
+            Rectangle(pos=v.pos,size=v.size)
+            left=v.x+dp(16)
+            w=max(1,v.width-dp(32))
+            y=v.center_y
+            Color(.37,.49,.60,1)
+            Line(points=[left,y,left+w,y],width=1.3)
+            for i in range(7):
+                x=left+w*i/6
+                Color(.36,.49,.60,1)
+                Line(points=[x,y-dp(4),x,y+dp(4)],width=1)
+            x=left+w*radius/30
+            Color(*gold)
+            Line(points=[x,y-dp(22),x,y+dp(22)],width=2)
+            Color(*body)
+            Ellipse(pos=(left-dp(5),y-dp(5)),size=(dp(10),dp(10)))
+            x=left+w*distance.value/30
+            Color(*accent)
+            Ellipse(pos=(x-dp(7),y-dp(7)),size=(dp(14),dp(14)))
+    distance.bind(value=update_expansion)
+    hubble.bind(value=update_expansion)
+    expansion_view.bind(pos=update_expansion,size=update_expansion)
+    paragraph("White: observer | Cyan: selected galaxy | Gold: c-recession distance. "
+              "This uses v = H0 × proper distance now; it is not a redshift-to-distance calculator or a full expansion history.")
+
+    heading("2. Cherenkov radiation — established")
+    paragraph("In a transparent material, light's phase speed is c/n. "
+              "A charged particle can exceed this phase speed while remaining slower than c in a vacuum.")
+    nlab,n=slider(1,1.8,1.33,.01)
+    plab,particle=slider(.1,.99,.9,.01)
+    medium=result()
+    medium_view=graph()
+    def update_medium(*_):
+        threshold,angle=_ftl_medium(n.value,particle.value)
+        nlab.text=f"Refractive index: {n.value:.2f} (water is about 1.33)"
+        plab.text=f"Charged particle speed: {particle.value*100:.0f}% of vacuum c"
+        medium.text=(f"Light phase speed: {threshold*100:.1f}% of c\n"
+                     + (f"Cherenkov condition met | emission angle: {angle:.1f} degrees"
+                        if angle is not None else "No Cherenkov emission at this speed"))
+        draw_bars(medium_view,(particle.value,threshold),1,1)
+    n.bind(value=update_medium)
+    particle.bind(value=update_medium)
+    medium_view.bind(pos=update_medium,size=update_medium)
+    paragraph("Top cyan: particle speed. Bottom gold: light phase speed in material. "
+              "White edge: vacuum light speed. The angle is measured relative to the particle's direction.")
+
+    heading("3. Quantum entanglement — established")
+    paragraph("Entangled particles can give correlated measurements. For an ideal spin singlet, "
+              "measurements along the same axis are individually random and opposite when compared. "
+              "Neither observer can choose their random result to send a message. Comparing records "
+              "requires ordinary communication, limited by c. Entanglement is not a faster-than-light transmitter.")
+
+    heading("4. Spacetime shortcuts — hypothetical")
+    paragraph("A traversable wormhole would be a hypothetical shortcut between distant regions. "
+              "Warp-drive spacetime geometries are mathematical proposals, not demonstrated engines. "
+              "There is no confirmed traversable wormhole or practical warp-drive technology.")
+    paragraph("This fictional path-length exercise asks what would happen IF a shorter route existed. "
+              "It does not calculate a spacetime geometry, required energy, or whether such a route can exist.")
+    rlab,route=slider(1,20,10,.5)
+    slab,speed=slider(.1,.9,.5,.05)
+    flab,fraction=slider(.05,1,.2,.05)
+    shortcut=result()
+    path_view=graph()
+    def update_shortcut(*_):
+        ordinary,short,apparent=_ftl_shortcut(route.value,speed.value,fraction.value)
+        rlab.text=f"Ordinary route: {route.value:.1f} light-years"
+        slab.text=f"Local ship speed: {speed.value*100:.0f}% of c"
+        flab.text=f"Fictional shortcut length: {fraction.value*100:.0f}% of ordinary route"
+        shortcut.text=(f"Ordinary travel time: {ordinary:.2f} years\n"
+                       f"Fictional shortcut time: {short:.2f} years\n"
+                       f"Distance / shortcut time: {apparent:.2f} c (effective only)")
+        draw_bars(path_view,(ordinary,short),ordinary)
+    route.bind(value=update_shortcut)
+    speed.bind(value=update_shortcut)
+    fraction.bind(value=update_shortcut)
+    path_view.bind(pos=update_shortcut,size=update_shortcut)
+    paragraph("Top cyan: ordinary journey time. Bottom gold: invented shortcut time. "
+              "Both use sublight local speed, a simplified shared clock and constant velocity; "
+              "a real general-relativistic geometry might not behave this way.")
+
+    heading("5. Tachyons — unconfirmed")
+    paragraph("Tachyons are hypothetical faster-than-light particles. No confirmed tachyon particle "
+              "or usable faster-than-light communication system has been observed.")
+    heading("Reference reading")
+    paragraph("NASA – Cosmological expansion: https://imagine.gsfc.nasa.gov/ask_astro/cosmology.html\n"
+              "CERN – How a detector works (Cherenkov radiation): "
+              "https://home.cern/science/experiments/how-detector-works")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    update_expansion()
+    update_medium()
+    update_shortcut()
+    return screen
+
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -5359,6 +5561,7 @@ LESSONS = (
     ("Mini Stargate", "mini_stargate", _make_stargate_screen),
     ("Time Dilation Lab", "time_dilation_lab", _make_time_dilation_screen),
     ("Antimatter Propulsion Concepts", "antimatter_propulsion_lab", _make_antimatter_propulsion_screen),
+    ("Faster-than-Light & Spacetime", "faster_than_light_lab", _make_ftl_screen),
     ("Quantum Spacetime Lab", "quantum_spacetime_lab", _make_spacetime_screen),
     ("Information & Chaos Lab", "information_chaos_lab", _make_information_lab_screen),
     ("Neuralink Simulator", "neuralink_simulator", _make_neuralink_screen),
