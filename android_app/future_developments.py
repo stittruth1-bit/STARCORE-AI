@@ -6751,7 +6751,184 @@ def _make_einstein_screen(go_back):
     return screen
 
 
+def _gw_arm_difference(length_km, strain_units, phase_degrees):
+    """Ideal equal arms, optimally aligned plus-polarized wave."""
+    from math import sin, radians
+    strain = strain_units * 1e-21 * sin(radians(phase_degrees))
+    difference = length_km * 1000 * strain
+    return strain, difference / 2, -difference / 2, difference
+
+
+def _gw_chirp(t, start_hz, end_hz, duration=1.0):
+    """Illustrative frequency sweep; not a waveform from a relativistic merger."""
+    from math import sin, pi
+    slope = (end_hz - start_hz) / duration
+    phase = 2 * pi * (start_hz*t + .5*slope*t*t)
+    envelope = .12 + .88 * (t/duration)**2
+    return envelope * sin(phase), start_hz + slope*t
+
+
+def _make_gw_observatory_screen(go_back):
+    from kivy.graphics import Color, Rectangle, Line, Ellipse
+    from kivy.uix.widget import Widget
+    from math import sin, radians
+
+    screen = Screen(name="gravitational_wave_observatory")
+    accent, body = (0,.875,1,1), (.89,.92,.96,1)
+    gold, purple = (1,.77,.29,1), (.75,.55,1,1)
+    panel = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+    panel.add_widget(_wrapped_label("Gravitational Wave Lab", "23sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Einstein • LIGO • spacetime ripples", "14sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(9), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def label(s, color=body, bold=False, size="15sp"):
+        w = _wrapped_label(s, size, color, bold=bold)
+        content.add_widget(w)
+        return w
+
+    def heading(s):
+        return label(s, accent, True, "18sp")
+
+    def slider(lo, hi, value, step):
+        w = Slider(min=lo,max=hi,value=value,step=step,
+                   size_hint_y=None,height=dp(44))
+        content.add_widget(w)
+        return w
+
+    def picture(height):
+        w = Widget(size_hint_y=None, height=dp(height))
+        content.add_widget(w)
+        return w
+
+    def button(s, callback):
+        w = Button(text=s, size_hint_y=None, height=dp(48))
+        w.bind(on_release=callback)
+        content.add_widget(w)
+        return w
+
+    heading("1. Listen to the universe")
+    label("Gravitational waves are disturbances in spacetime that travel at light speed. "
+          "Accelerating massive objects can produce them, especially pairs of compact stars or black holes.")
+    label("On 14 September 2015, LIGO detected the first directly observed gravitational-wave signal, "
+          "GW150914, from two merging black holes. This confirmed a major prediction of general relativity.")
+    heading("2. Build a virtual laser interferometer")
+    label("LIGO uses two perpendicular arms, each 4 km long. Lasers travel along both arms and return "
+          "to interfere. A passing wave can change the relative optical path lengths.")
+    length_label = label("")
+    length = slider(1, 8, 4, .5)
+    strain_label = label("")
+    strength = slider(0, 5, 1, .1)
+    phase_label = label("")
+    phase = slider(0, 360, 90, 5)
+    arm_view = picture(210)
+    label("Cyan: laser paths • Gold: beam splitter • Purple: mirrors. "
+          "Motion is enormously exaggerated; the picture shows one arm lengthening while the other shortens.", size="13sp")
+    arm_result = label("", accent, True, "16sp")
+
+    def redraw_arms(*_):
+        h, dx, dy, diff = _gw_arm_difference(length.value,strength.value,phase.value)
+        length_label.text = f"Arm length: {length.value:.1f} km"
+        strain_label.text = f"Peak strain: {strength.value:.1f} × 10⁻²¹"
+        phase_label.text = f"Wave phase: {phase.value:.0f}°"
+        arm_result.text = (f"Instantaneous strain: {h:.2e}\n"
+                           f"Horizontal arm change: {dx:.2e} m\n"
+                           f"Vertical arm change: {dy:.2e} m\n"
+                           f"Differential change: {diff:.2e} m")
+        x = arm_view.x + arm_view.width*.22
+        y = arm_view.y + arm_view.height*.18
+        base = min(arm_view.width*.60, arm_view.height*.61)
+        shift = .16 * (strength.value/5) * sin(radians(phase.value))
+        lx, ly = base*(1+shift), base*(1-shift)
+        arm_view.canvas.clear()
+        with arm_view.canvas:
+            Color(.035,.065,.12,1)
+            Rectangle(pos=arm_view.pos,size=arm_view.size)
+            Color(.22,.28,.38,1)
+            Line(points=[x+base,y-dp(12),x+base,y+dp(12)],width=1)
+            Line(points=[x-dp(12),y+base,x+dp(12),y+base],width=1)
+            Color(*accent)
+            Line(points=[x,y,x+lx,y],width=2)
+            Line(points=[x,y,x,y+ly],width=2)
+            Color(*purple)
+            Rectangle(pos=(x+lx-dp(3),y-dp(12)),size=(dp(6),dp(24)))
+            Rectangle(pos=(x-dp(12),y+ly-dp(3)),size=(dp(24),dp(6)))
+            Color(*gold)
+            Ellipse(pos=(x-dp(5),y-dp(5)),size=(dp(10),dp(10)))
+    for ctrl in (length,strength,phase):
+        ctrl.bind(value=redraw_arms)
+    arm_view.bind(pos=redraw_arms,size=redraw_arms)
+    button("Reset LIGO example",lambda *_: (setattr(length,"value",4),
+                                            setattr(strength,"value",1),
+                                            setattr(phase,"value",90)))
+    label("Strain is a fractional distortion. For optimal orientation, the signed difference between "
+          "equal arm-length changes is h × L. At h = 10⁻²¹ and L = 4 km, that is just 4 × 10⁻¹⁸ m. "
+          "Real LIGO uses optical cavities, precision calibration and noise analysis.")
+    heading("3. Explore a synthetic chirp")
+    label("As compact objects spiral closer, their orbital motion speeds up and their gravitational-wave "
+          "signal typically grows stronger and rises in frequency. The following simplified sweep illustrates that trend.")
+    end_label = label("")
+    end_freq = slider(12,60,35,1)
+    sample_label = label("")
+    sample = slider(0,1,.5,.01)
+    graph = picture(185)
+    label("Time: 0 to 1 second (left to right). Height: normalized illustrative strain. "
+          "Gold line marks the selected time. This is not recorded LIGO data or a physical merger model.", size="13sp")
+    def redraw_chirp(*_):
+        end_label.text = f"Final sweep frequency: {end_freq.value:.0f} Hz"
+        val, f = _gw_chirp(sample.value, 8, end_freq.value)
+        sample_label.text = (f"Selected time: {sample.value:.2f} s • Frequency: {f:.1f} Hz\n"
+                             f"Normalized signal: {val:+.3f}")
+        gx, gy = graph.x+dp(8), graph.y+dp(8)
+        w, h = max(1,graph.width-dp(16)), max(1,graph.height-dp(16))
+        points = []
+        for i in range(1201):
+            t=i/1200
+            amp,_ = _gw_chirp(t,8,end_freq.value)
+            points.extend((gx+t*w,gy+h*(.5+.45*amp)))
+        graph.canvas.clear()
+        with graph.canvas:
+            Color(.035,.065,.12,1)
+            Rectangle(pos=graph.pos,size=graph.size)
+            Color(.22,.28,.38,1)
+            Line(points=[gx,gy+h/2,gx+w,gy+h/2],width=1)
+            Color(*accent)
+            Line(points=points,width=1.1)
+            Color(*gold)
+            xx=gx+w*sample.value
+            yy=gy+h*(.5+.45*val)
+            Line(points=[xx,gy,xx,gy+h],width=1)
+            Ellipse(pos=(xx-dp(4),yy-dp(4)),size=(dp(8),dp(8)))
+    end_freq.bind(value=redraw_chirp)
+    sample.bind(value=redraw_chirp)
+    graph.bind(pos=redraw_chirp,size=redraw_chirp)
+
+    heading("4. Knowledge check")
+    label("What does LIGO measure to detect a passing gravitational wave?")
+    feedback = label("Choose an answer.", accent, True)
+    def answer(correct,*_):
+        feedback.text = ("Correct! Light interference reveals tiny differences in optical path length."
+                         if correct else "Try again. Gravitational waves are not ordinary sound waves.")
+    button("Tiny changes in relative light paths",partial(answer,True))
+    button("Sound travelling through air",partial(answer,False))
+    heading("References")
+    label("LIGO: https://www.ligo.caltech.edu/WA/page/what-is-ligo\n"
+          "First detection: https://www.ligo.caltech.edu/detection\n"
+          "Offline illustration only; no live observations, astrophysical inference or hardware control.")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    redraw_arms()
+    redraw_chirp()
+    return screen
+
+
 LESSONS = (
+    ("Gravitational Wave Lab", "gravitational_wave_observatory", _make_gw_observatory_screen),
     ("Einstein Gravity Lab", "einstein_gravity_lab", _make_einstein_screen),
     ("Mars Exploration Lab", "mars_perseverance_lab", _make_mars_rover_screen),
     ("James Webb Telescope", "webb_telescope_lab", _make_webb_screen),
