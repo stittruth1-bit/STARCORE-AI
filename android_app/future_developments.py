@@ -5730,7 +5730,217 @@ def _make_new_horizons_screen(go_back):
     return screen
 
 
+# Voyager historical milestones and educational engineering models.
+_VOYAGER_ROUTES = {
+    "Voyager 1": (
+        ("5 Sep 1977", "Earth", "Launched on a faster trajectory than its twin.", 1),
+        ("5 Mar 1979", "Jupiter", "Studied Jupiter, its moons and active volcanoes on Io.", 5.2),
+        ("12 Nov 1980", "Saturn", "Encountered Saturn and Titan; its path then left the plane of the planets.", 9.5),
+        ("Dec 2004", "Termination shock", "The solar wind slowed abruptly as it met the outer heliosphere.", 94),
+        ("Aug 2012", "Interstellar space", "Crossed the heliopause, the boundary between solar-wind plasma and interstellar plasma.", 122),
+    ),
+    "Voyager 2": (
+        ("20 Aug 1977", "Earth", "Launched before Voyager 1.", 1),
+        ("9 Jul 1979", "Jupiter", "Explored the planet, rings and moons.", 5.2),
+        ("25 Aug 1981", "Saturn", "A gravity assist sent the spacecraft towards Uranus.", 9.5),
+        ("24 Jan 1986", "Uranus", "Studied the planet's rings, moons and unusually tilted magnetic field.", 19.2),
+        ("25 Aug 1989", "Neptune", "Observed Neptune's storms and its moon Triton.", 30.1),
+        ("Aug 2007", "Termination shock", "Entered the region of slowed solar wind.", 84),
+        ("2018", "Interstellar space", "Crossed the heliopause in a different direction from Voyager 1.", 119),
+    ),
+}
+
+
+def _voyager_signal_hours(range_au):
+    return range_au * 149597870.7 / 299792.458 / 3600
+
+
+def _voyager_power_margin(supply, essential, optional_loads):
+    used = essential + sum(optional_loads)
+    return used, supply - used
+
+
+def _make_voyager_screen(go_back):
+    from kivy.graphics import Color, Rectangle, Ellipse, Line
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="voyager_interstellar_lab")
+    accent, body, gold = (0,.875,1,1), (.89,.92,.96,1), (1,.77,.29,1)
+    panel = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+    panel.add_widget(_wrapped_label("Voyager 1 & 2", "24sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Interstellar Mission Lab | Offline", "14sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(9), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def label(message, color=body, bold=False, fontsize="15sp"):
+        widget = _wrapped_label(message, fontsize, color, bold=bold)
+        content.add_widget(widget)
+        return widget
+
+    def heading(message):
+        return label(message, accent, True, "18sp")
+
+    def slider(lo, hi, value, step):
+        widget = Slider(min=lo, max=hi, value=value, step=step,
+                        size_hint_y=None, height=dp(44))
+        content.add_widget(widget)
+        return widget
+
+    def button(message, callback):
+        widget = Button(text=message, size_hint_y=None, height=dp(48))
+        widget.bind(on_release=callback)
+        content.add_widget(widget)
+        return widget
+
+    heading("1. Choose a mission")
+    label("Follow the historic flybys of the twin spacecraft, then cross the heliopause.")
+    probe = Spinner(text="Voyager 1", values=tuple(_VOYAGER_ROUTES),
+                    size_hint_y=None, height=dp(48))
+    content.add_widget(probe)
+    index = [0]
+    milestone_title = label("", gold, True, "17sp")
+    milestone_text = label("")
+    route_picture = Widget(size_hint_y=None, height=dp(125))
+    content.add_widget(route_picture)
+    controls = BoxLayout(size_hint_y=None, height=dp(48), spacing=dp(8))
+    previous = Button(text="Previous")
+    next_stage = Button(text="Next stage")
+    controls.add_widget(previous)
+    controls.add_widget(next_stage)
+    content.add_widget(controls)
+    label("Schematic radial scale: Sun (gold), selected craft (cyan), travelled extent (line). Scale 0–130 AU. Planet spacing is approximate, not a real trajectory.")
+
+    def update_route(*_):
+        stages = _VOYAGER_ROUTES[probe.text]
+        date, target, description, radius = stages[index[0]]
+        milestone_title.text = f"{date} | {target}"
+        milestone_text.text = f"{description}\nApproximate solar distance: {radius:g} AU\nStage {index[0]+1} of {len(stages)}"
+        previous.disabled = index[0] == 0
+        next_stage.disabled = index[0] == len(stages)-1
+        left, y = route_picture.x+dp(12), route_picture.center_y
+        width = max(1, route_picture.width-dp(24))
+        x = left+width*radius/130
+        route_picture.canvas.clear()
+        with route_picture.canvas:
+            Color(.06,.12,.20,1)
+            Rectangle(pos=route_picture.pos,size=route_picture.size)
+            Color(.32,.46,.60,1)
+            Line(points=[left,y,left+width,y],width=1)
+            for au in (0,20,40,60,80,100,120,130):
+                tick = left+width*au/130
+                Line(points=[tick,y-dp(4),tick,y+dp(4)],width=1)
+            Color(.50,.58,.65,1)
+            for au in (5.2,9.5,19.2,30.1):
+                pos = left+width*au/130
+                Ellipse(pos=(pos-dp(3),y-dp(3)),size=(dp(6),dp(6)))
+            Color(*gold)
+            Ellipse(pos=(left-dp(6),y-dp(6)),size=(dp(12),dp(12)))
+            Color(*accent)
+            Line(points=[left,y-dp(22),x,y-dp(22),x,y],width=2)
+            Ellipse(pos=(x-dp(5),y-dp(5)),size=(dp(10),dp(10)))
+
+    def move(delta, *_):
+        index[0] = min(len(_VOYAGER_ROUTES[probe.text])-1,max(0,index[0]+delta))
+        update_route()
+
+    def switch_probe(*_):
+        index[0] = 0
+        update_route()
+
+    probe.bind(text=switch_probe)
+    previous.bind(on_release=partial(move,-1))
+    next_stage.bind(on_release=partial(move,1))
+    route_picture.bind(pos=update_route,size=update_route)
+
+    heading("2. Radio communication")
+    label("Set a hypothetical Earth-to-spacecraft range. Signals travel at light speed; engineers cannot receive instantaneous replies.")
+    distance_text = label("")
+    distance = slider(1,250,160,1)
+    delay_text = label("",accent,True,"16sp")
+    command_result = label("")
+
+    def update_delay(*_):
+        delay = _voyager_signal_hours(distance.value)
+        distance_text.text = f"Range: {distance.value:g} AU ({distance.value*0.1495978707:.2f} billion km)"
+        delay_text.text = f"One-way delay: {delay:.2f} hours\nEarliest two-way reply: {2*delay:.2f} hours"
+        command_result.text = "Choose SEND to simulate a command."
+
+    def send(*_):
+        delay = _voyager_signal_hours(distance.value)
+        command_result.text = (f"SIMULATED COMMAND TIMELINE\nT+0: Earth sends command\n"
+                               f"T+{delay:.2f} h: spacecraft receives command\n"
+                               f"T+{2*delay:.2f} h: earliest reply arrives on Earth.\n"
+                               "No actual radio signal was transmitted.")
+    distance.bind(value=update_delay)
+    button("Send simulated command",send)
+
+    heading("3. RTG power management")
+    label("Voyager converts heat from radioactive decay into electrical power. Output gradually falls, so engineering teams must reduce electrical loads. Try a fictional power budget; wattages below are teaching examples, not real spacecraft readings.")
+    supply_text = label("")
+    supply = slider(150,250,210,1)
+    label("Essential computer, radio and thermal systems: fixed model load of 170 W.")
+    load_controls = []
+    for name, watts in (("Particle instrument",18),("Magnetic field instrument",12),("Backup heater",22)):
+        control = Button(size_hint_y=None,height=dp(48))
+        content.add_widget(control)
+        load_controls.append([name,watts,True,control])
+    power_result = label("",accent,True,"16sp")
+    power_bar = ProgressBar(max=250,value=0,size_hint_y=None,height=dp(20))
+    content.add_widget(power_bar)
+
+    def update_power(*_):
+        for name,watts,enabled,widget in load_controls:
+            widget.text = f"{name} ({watts} W): {'ON' if enabled else 'OFF'}"
+        used,margin = _voyager_power_margin(supply.value,170,[entry[1] for entry in load_controls if entry[2]])
+        supply_text.text = f"Available electrical power: {supply.value:.0f} W"
+        power_bar.value = used
+        power_result.text = f"Power used: {used:.0f} W\nMargin: {margin:+.0f} W\n"
+        if margin < 0:
+            power_result.color = (1,.38,.38,1)
+            power_result.text += "OVER BUDGET — reduce optional loads or increase supply in this model."
+        else:
+            power_result.color = accent
+            power_result.text += "Within model budget." if margin > 0 else "No spare power."
+
+    def toggle(entry,*_):
+        entry[2] = not entry[2]
+        update_power()
+
+    for entry in load_controls:
+        entry[3].bind(on_release=partial(toggle,entry))
+    supply.bind(value=update_power)
+    label("Note: actual mission decisions depend on science goals, temperature, redundancy and spacecraft condition.")
+
+    heading("4. The Golden Record")
+    label("Both spacecraft carry a gold-plated record with encoded images, sounds, music and greetings from Earth. It is a physical message for any civilization that might someday encounter the spacecraft, not a radio beacon.")
+    heading("5. What is interstellar space?")
+    label("The heliopause is the outer boundary of the solar wind bubble. Crossing it means reaching the interstellar plasma environment. It does not mean leaving the entire Sun's gravitational domain or travelling to another star.")
+    heading("6. Test your knowledge")
+    label("Which probe visited Uranus and Neptune?")
+    feedback = label("Choose one.")
+    def answer(correct,*_):
+        feedback.text = "Correct! Voyager 2 visited all four giant planets." if correct else "Try again. Voyager 1 passed Jupiter and Saturn."
+    button("Voyager 1",partial(answer,False))
+    button("Voyager 2",partial(answer,True))
+    heading("NASA references")
+    label("Mission: https://science.nasa.gov/mission/voyager/\n"
+          "Interstellar science: https://science.nasa.gov/mission/voyager/interstellar-mission/\n"
+          "Historical timeline; schematic distances and model power only, not live telemetry.")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    update_route()
+    update_delay()
+    update_power()
+    return screen
+
+
 LESSONS = (
+    ("Voyager 1 & 2", "voyager_interstellar_lab", _make_voyager_screen),
     ("New Horizons Mission", "new_horizons_mission", _make_new_horizons_screen),
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
