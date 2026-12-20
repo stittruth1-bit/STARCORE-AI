@@ -4096,6 +4096,364 @@ def _make_coda_autonomous_screen(go_back):
 
 
 
+class _CodaVision:
+    """Offline grid simulation: map built from synthetic line-of-sight readings."""
+    width, height = 9, 7
+    dock = (0, 0)
+    fixed = frozenset({(2, 0), (2, 1), (2, 2), (4, 3), (4, 4),
+                       (6, 1), (6, 2), (6, 3), (1, 5), (7, 5)})
+    movable = (3, 4)
+    targets = {"Red component": (8, 6), "Blue component": (5, 0)}
+    directions = ((1, 0, "East"), (0, 1, "North"),
+                  (-1, 0, "West"), (0, -1, "South"))
+    capacity = 60
+    reserve = 5
+
+    def __init__(self):
+        self.pos = self.dock
+        self.battery = 24
+        self.known = {self.dock: False}
+        self.seen_items = {}
+        self.remaining = dict(self.targets)
+        self.delivered = []
+        self.carry = None
+        self.extra = False
+        self.sensor = True
+        self.stopped = False
+        self.route = []
+        self.readings = []
+        self.ticks = 0
+        self.status = "Ready to map the room."
+        self.scan()
+
+    @property
+    def walls(self):
+        return self.fixed | ({self.movable} if self.extra else set())
+
+    def inside(self, p):
+        return 0 <= p[0] < self.width and 0 <= p[1] < self.height
+
+    def scan(self):
+        if not self.sensor:
+            self.readings = []
+            return
+        self.known[self.pos] = False
+        visible = {self.pos}
+        self.readings = []
+        for dx, dy, direction in self.directions:
+            for distance in range(1, 4):
+                p = (self.pos[0]+dx*distance, self.pos[1]+dy*distance)
+                if not self.inside(p):
+                    self.readings.append((direction, distance, "boundary"))
+                    break
+                blocked = p in self.walls
+                self.known[p] = blocked
+                visible.add(p)
+                if blocked:
+                    self.readings.append((direction, distance, "obstacle"))
+                    break
+            else:
+                self.readings.append((direction, 3, "clear through range"))
+        for name, cell in self.remaining.items():
+            if cell in visible:
+                self.seen_items[name] = cell
+
+    def path(self, start, goal):
+        from collections import deque
+        q = deque([(start, [])])
+        seen = {start}
+        while q:
+            p, route = q.popleft()
+            if p == goal:
+                return route
+            for dx, dy, _ in self.directions:
+                n = p[0]+dx, p[1]+dy
+                if n not in seen and self.known.get(n) is False:
+                    seen.add(n)
+                    q.append((n, route+[n]))
+        return None
+
+    def frontier(self, p):
+        # A known clear cell beside an as-yet-unmapped cell.
+        return any(self.inside((p[0]+dx, p[1]+dy)) and
+                   (p[0]+dx, p[1]+dy) not in self.known
+                   for dx, dy, _ in self.directions)
+
+    def halt(self, reason):
+        self.stopped = True
+        self.route = []
+        self.status = reason
+
+    def reset_stop(self):
+        if not self.sensor:
+            self.status = "Restore the sensor before resetting."
+            return
+        self.stopped = False
+        self.status = "Safety latch reset. Press Start or Step."
+
+    def toggle_obstacle(self):
+        if not self.extra and self.pos == self.movable:
+            self.status = "Cannot place an obstacle on CODA."
+            return
+        self.extra = not self.extra
+        self.route = []
+        self.scan()
+        self.status = "Room changed. Rescan and replan on next step."
+
+    def tick(self):
+        if self.stopped or not self.sensor:
+            self.halt("STOPPED: safety latch or sensor unavailable.")
+            return False
+        if not self.remaining and not self.carry:
+            self.route = []
+            self.status = "MISSION COMPLETE: both components at dock."
+            return False
+        self.ticks += 1
+        self.scan()
+        home = self.path(self.pos, self.dock)
+        if home is None or self.battery < len(home):
+            self.halt("STOPPED: no known safe return route.")
+            return False
+        if self.pos == self.dock:
+            if self.carry:
+                self.delivered.append(self.carry)
+                self.carry = None
+                self.status = "Component delivered."
+                return True
+            if self.battery < self.capacity:
+                self.battery = min(self.capacity, self.battery + 12)
+                self.status = "Charging at dock."
+                return True
+        if self.carry:
+            route, action = home, "Returning with " + self.carry
+        else:
+            choices = []
+            for name, cell in self.seen_items.items():
+                outbound = self.path(self.pos, cell)
+                inbound = self.path(cell, self.dock)
+                if outbound is not None and inbound is not None:
+                    need = len(outbound)+len(inbound)+self.reserve+1
+                    if self.battery >= need:
+                        choices.append((len(outbound), name, outbound))
+            if choices:
+                _, name, route = min(choices)
+                action = "Navigating to " + name
+                if not route:
+                    self.carry = name
+                    del self.remaining[name]
+                    del self.seen_items[name]
+                    self.battery -= 1
+                    self.route = home
+                    self.status = "Synthetic camera identified " + name + "; collected."
+                    return True
+            else:
+                # Explore only already-observed clear cells, keeping return energy.
+                frontiers = []
+                for cell, blocked in self.known.items():
+                    if blocked or not self.frontier(cell):
+                        continue
+                    outbound = self.path(self.pos, cell)
+                    inbound = self.path(cell, self.dock)
+                    if outbound and inbound is not None and (
+                        len(outbound)+len(inbound)+self.reserve <= self.battery
+                    ):
+                        frontiers.append((len(outbound), cell, outbound))
+                if frontiers:
+                    _, _, route = min(frontiers)
+                    action = "Exploring the unknown room"
+                elif self.pos != self.dock:
+                    route, action = home, "Returning to charge or reassess"
+                else:
+                    self.halt("STOPPED: no reachable target or safe exploration route.")
+                    return False
+        if not route or self.battery <= 0 or route[0] in self.walls:
+            self.halt("STOPPED: next cell is unsafe.")
+            return False
+        self.pos = route[0]
+        self.battery -= 1
+        self.route = route[1:]
+        self.scan()
+        self.status = action
+        return True
+
+
+def _make_coda_vision_screen(go_back):
+    from kivy.clock import Clock
+    from kivy.graphics import Color, Rectangle, Ellipse, Line
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="coda_vision_navigation")
+    accent = (0, .875, 1, 1)
+    body = (.89, .92, .96, 1)
+    panel = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+    panel.add_widget(_wrapped_label("CODA Vision & Navigation", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Synthetic camera and distance sensors | Offline simulation", "13sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    state = {"robot": _CodaVision(), "event": None}
+
+    map_view = Widget(size_hint_y=None, height=dp(250))
+    content.add_widget(map_view)
+    content.add_widget(_wrapped_label(
+        "Dark: unseen  |  Grey: wall  |  Green: dock\nCyan: CODA  |  Yellow: route  |  Red/blue: detected objects",
+        "13sp", body))
+    status = _wrapped_label("", "16sp", accent, bold=True)
+    content.add_widget(status)
+    telemetry = _wrapped_label("", "15sp", body)
+    content.add_widget(telemetry)
+    battery = ProgressBar(max=100, size_hint_y=None, height=dp(16))
+    content.add_widget(battery)
+    camera = _wrapped_label("", "15sp", body)
+    content.add_widget(camera)
+    sensors = _wrapped_label("", "15sp", body)
+    content.add_widget(sensors)
+
+    def draw(*_):
+        r = state["robot"]
+        cell = min(map_view.width/r.width, map_view.height/r.height)
+        ox = map_view.x+(map_view.width-r.width*cell)/2
+        oy = map_view.y+(map_view.height-r.height*cell)/2
+        def square(p, color):
+            x, y = p
+            Color(*color)
+            Rectangle(pos=(ox+x*cell+1, oy+y*cell+1),
+                      size=(max(0, cell-2), max(0, cell-2)))
+        def dot(p, color, inset):
+            x, y = p
+            Color(*color)
+            Ellipse(pos=(ox+(x+inset)*cell, oy+(y+inset)*cell),
+                    size=(cell*(1-2*inset), cell*(1-2*inset)))
+        map_view.canvas.clear()
+        with map_view.canvas:
+            for x in range(r.width):
+                for y in range(r.height):
+                    p = (x, y)
+                    square(p, (.06,.08,.12,1) if p not in r.known else
+                           (.43,.49,.55,1) if r.known[p] else (.13,.25,.33,1))
+            square(r.dock, (.13,.55,.29,1))
+            if r.route:
+                Color(1,.83,.24,1)
+                points = []
+                for x,y in [r.pos]+r.route:
+                    points.extend((ox+(x+.5)*cell, oy+(y+.5)*cell))
+                Line(points=points, width=2)
+            for name,p in r.seen_items.items():
+                dot(p, (1,.25,.32,1) if name.startswith("Red") else (.30,.55,1,1), .26)
+            dot(r.pos, (1,.25,.25,1) if r.stopped else accent, .12)
+
+    def refresh(*_):
+        r = state["robot"]
+        status.text = r.status
+        battery.value = 100*r.battery/r.capacity
+        telemetry.text = (
+            f"Mapped: {len(r.known)}/{r.width*r.height} cells  |  Steps: {r.ticks}\n"
+            f"Battery: {battery.value:.0f}%  |  Delivered: {len(r.delivered)}/2\n"
+            f"Payload: {r.carry or 'None'}  |  Safety: {'STOPPED' if r.stopped else 'READY'}")
+        camera.text = ("Camera memory: " + (", ".join(sorted(r.seen_items)) or "No objects detected")
+                       if r.sensor else "Camera offline")
+        sensors.text = ("Distance sensor (1 cell = 1 simulated metre)\n" +
+                        "  |  ".join(f"{direction}: {distance} m ({kind})"
+                                     for direction,distance,kind in r.readings)
+                        if r.sensor else "Distance sensor FAULT")
+        draw()
+
+    def pause(*_):
+        if state["event"] is not None:
+            state["event"].cancel()
+            state["event"] = None
+
+    def run_step(*_):
+        if not state["robot"].tick():
+            pause()
+        refresh()
+
+    def step(*_):
+        pause()
+        run_step()
+
+    def start(*_):
+        r = state["robot"]
+        if r.stopped or not r.sensor:
+            r.status = "Restore sensor and reset safety latch before starting."
+        elif state["event"] is None:
+            state["event"] = Clock.schedule_interval(run_step, .35)
+            r.status = "Autonomous exploration running."
+        refresh()
+
+    def pause_button(*_):
+        pause()
+        state["robot"].status = "Paused. Start or Step to continue."
+        refresh()
+
+    def stop(*_):
+        pause()
+        state["robot"].halt("EMERGENCY STOP latched.")
+        refresh()
+
+    def reset_stop(*_):
+        pause()
+        state["robot"].reset_stop()
+        refresh()
+
+    def fault(*_):
+        pause()
+        r = state["robot"]
+        r.sensor = not r.sensor
+        if not r.sensor:
+            r.readings = []
+            r.halt("Sensor failure: motion stopped.")
+        else:
+            r.scan()
+            r.status = "Sensor restored. Reset safety latch."
+        refresh()
+
+    def obstacle(*_):
+        state["robot"].toggle_obstacle()
+        refresh()
+
+    def reset(*_):
+        pause()
+        state["robot"] = _CodaVision()
+        refresh()
+
+    def button(label, callback, color=None):
+        b = Button(text=label, size_hint_y=None, height=dp(48))
+        if color:
+            b.background_color = color
+        b.bind(on_release=callback)
+        content.add_widget(b)
+
+    button("Start exploration", start, (.3,.8,.5,1))
+    button("Single step", step)
+    button("Pause", pause_button)
+    button("EMERGENCY STOP (virtual)", stop, (1,.25,.25,1))
+    button("Toggle sensor fault", fault)
+    button("Reset safety latch", reset_stop)
+    button("Add / remove obstacle", obstacle)
+    button("Reset room", reset)
+    content.add_widget(_wrapped_label(
+        "CODA builds a map from four simulated rays, each reaching up to three cells. "
+        "It searches only observed clear cells, remembers synthetic object detections and "
+        "reserves energy for the return journey. Try adding an obstacle or failing a sensor. "
+        "This is a teaching model, not real computer vision, SLAM or a hardware safety controller.",
+        "14sp", body))
+    map_view.bind(pos=draw, size=draw)
+    screen.bind(on_leave=pause)
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    def leave(b):
+        pause()
+        go_back(b)
+    back.bind(on_release=leave)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    refresh()
+    return screen
+
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -4208,6 +4566,7 @@ def make_future_developments_screen(go_back):
     other_lessons = (
         ("CODA Robotics Lab", "coda_robotics_lab", _make_coda_robotics_screen),
         ("CODA Autonomous Robotics", "coda_autonomous_lab", _make_coda_autonomous_screen),
+        ("CODA Vision & Navigation", "coda_vision_navigation", _make_coda_vision_screen),
         ("Smart Home", "smart_home_lab", _make_smart_home_screen),
         ("Quantum Computing Lab", "quantum_computing_lab", _make_quantum_lab_screen),
         ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
