@@ -4811,6 +4811,398 @@ def _make_coda_manipulator_screen(go_back):
 
 
 
+class _CodaWalker:
+    """Quasi-static teaching gait: synthetic sensors, no hardware commands."""
+    dt = .10
+    thigh = .46
+    shin = .46
+    foot_half = .11
+    step_length = .24
+    goal_steps = 16
+
+    def __init__(self):
+        self.terrain = "Uneven"
+        self.assist = True
+        self.sensor = True
+        self.stopped = False
+        self.fallen = False
+        self.complete = False
+        self.roll = 0.0
+        self.gyro = 0.0
+        self.accel = 0.0
+        self.velocity = 0.0
+        self.steps = 0
+        self.left = -.12
+        self.right = .12
+        self.swing = "left"
+        self.phase = "shift"
+        self.frame = 0
+        self.hip_x = 0.0
+        self.hip_y = self.height(0)+.81
+        self.foot_z = 0.0
+        self.origin = self.left
+        self.target = self.right + self.step_length
+        self.shift_from = self.hip_x
+        self.shift_height = self.hip_y
+        self.status = "Ready: transfer weight before lifting a foot."
+
+    def height(self, x):
+        from math import sin
+        if self.terrain == "Flat":
+            return 0.0
+        # Gentle synthetic undulations; no discontinuous obstacles.
+        return .045*sin(4*x)+.025*sin(9*x)
+
+    @property
+    def stance_x(self):
+        return self.right if self.swing == "left" else self.left
+
+    @property
+    def foot_positions(self):
+        return ((self.left,self.height(self.left)+(self.foot_z if self.swing=="left" else 0)),
+                (self.right,self.height(self.right)+(self.foot_z if self.swing=="right" else 0)))
+
+    @property
+    def support(self):
+        if self.phase == "swing":
+            return self.stance_x-self.foot_half,self.stance_x+self.foot_half
+        return min(self.left,self.right)-self.foot_half,max(self.left,self.right)+self.foot_half
+
+    @property
+    def com(self):
+        # Projection of a simplified body COM; roll is represented in this 2D plane.
+        from math import sin, radians
+        return self.hip_x+.52*sin(radians(self.roll))
+
+    @property
+    def margin(self):
+        a,b = self.support
+        return min(self.com-a,b-self.com)
+
+    def leg(self, foot):
+        """Two-link knee position from hip and ankle (circle intersection)."""
+        from math import hypot, sqrt, atan2, degrees
+        dx,dy = foot[0]-self.hip_x,foot[1]-self.hip_y
+        d = hypot(dx,dy)
+        if not abs(self.thigh-self.shin)<d<=self.thigh+self.shin+1e-8:
+            return None
+        along = (self.thigh**2-self.shin**2+d*d)/(2*d)
+        bend = sqrt(max(0,self.thigh**2-along**2))
+        ux,uy = dx/d,dy/d
+        knee = (self.hip_x+along*ux-bend*uy,self.hip_y+along*uy+bend*ux)
+        a = atan2(knee[0]-self.hip_x,self.hip_y-knee[1])
+        b = atan2(foot[0]-knee[0],knee[1]-foot[1])
+        # Ankle angle relative to a horizontal foot; not a motor command.
+        return knee,degrees(a),degrees(b-a),-degrees(b)
+
+    def halt(self, reason, fallen=False):
+        self.stopped = True
+        self.fallen = self.fallen or fallen
+        self.status = reason
+
+    def push(self, direction=1):
+        if self.stopped or self.complete:
+            return
+        self.roll += 8.0*direction
+        self.status = "Synthetic disturbance applied."
+
+    def recover(self):
+        if not self.sensor:
+            self.status = "Restore IMU before recovery."
+            return False
+        if self.fallen:
+            # Virtual recovery: restage both feet, no physical stand-up algorithm.
+            center = (self.left+self.right)/2
+            self.left,self.right = center-.12,center+.12
+            self.hip_x = center
+            self.hip_y = max(self.height(self.left),self.height(self.right))+.78
+            self.swing = "left"
+            self.phase = "shift"
+            self.frame = 0
+            self.foot_z = 0.0
+            self.origin = self.left
+            self.target = self.right+self.step_length
+            self.shift_from = self.hip_x
+            self.shift_height = self.hip_y
+        self.roll = self.gyro = self.accel = self.velocity = 0.0
+        self.stopped = self.fallen = False
+        self.status = "Stable virtual stance restored. Start or Step to resume."
+        return True
+
+    def tick(self):
+        from math import sin, pi
+        if self.stopped or not self.sensor:
+            self.halt("STOPPED: safety latch or IMU fault.")
+            return False
+        if self.complete:
+            return False
+        previous_x, previous_roll = self.hip_x, self.roll
+        if self.assist:
+            self.roll *= .55
+        else:
+            # A deterministic residual lean, especially on uneven ground.
+            self.roll += .45 if self.terrain=="Uneven" else .12
+        self.gyro = (self.roll-previous_roll)/self.dt
+        if abs(self.roll)>18 or self.margin<-.025:
+            self.halt("FALL DETECTED: COM outside support. Recover to continue.",True)
+            return False
+        self.frame += 1
+        if self.phase == "shift":
+            t = self.frame/6
+            smooth = t*t*(3-2*t)
+            self.hip_x = self.shift_from+(self.stance_x-self.shift_from)*smooth
+            height = self.height(self.stance_x)+.79
+            self.hip_y = self.shift_height+(height-self.shift_height)*smooth
+            self.status = "Double support: shifting weight."
+            if self.frame == 6:
+                self.frame = 0
+                self.phase = "swing"
+                self.origin = self.left if self.swing=="left" else self.right
+                self.target = self.stance_x+self.step_length
+        else:
+            t = self.frame/8
+            smooth = t*t*(3-2*t)
+            x = self.origin+(self.target-self.origin)*smooth
+            self.foot_z = .13*sin(pi*t)
+            if self.swing=="left":
+                self.left = x
+            else:
+                self.right = x
+            self.status = "Single support: swinging " + self.swing + " leg."
+            if self.frame==8:
+                self.foot_z = 0.0
+                self.steps += 1
+                self.swing = "right" if self.swing=="left" else "left"
+                self.phase = "shift"
+                self.frame = 0
+                self.shift_from = self.hip_x
+                self.shift_height = self.hip_y
+                if self.steps>=self.goal_steps:
+                    self.complete = True
+                    self.status = "COURSE COMPLETE: 16 alternating steps."
+        velocity = (self.hip_x-previous_x)/self.dt
+        self.accel = (velocity-self.velocity)/self.dt
+        self.velocity = velocity
+        if self.margin<-.025 or any(self.leg(foot) is None for foot in self.foot_positions):
+            self.halt("FALL DETECTED: unstable or unreachable stance.",True)
+            return False
+        return not self.complete
+
+
+def _make_coda_walking_screen(go_back):
+    from kivy.clock import Clock
+    from kivy.graphics import Color, Rectangle, Ellipse, Line
+    from kivy.uix.widget import Widget
+    from math import sin, cos, radians
+
+    screen = Screen(name="coda_humanoid_walking")
+    accent = (0,.875,1,1)
+    body = (.89,.92,.96,1)
+    blue = (.27,.53,1,1)
+    gold = (1,.76,.25,1)
+    panel = BoxLayout(orientation="vertical",padding=dp(14),spacing=dp(8))
+    panel.add_widget(_wrapped_label("CODA Humanoid Walking Lab","22sp",accent,bold=True))
+    panel.add_widget(_wrapped_label("Two-link legs, balance and virtual IMU | Offline simulation","13sp",body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical",spacing=dp(8),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    state = {"robot":_CodaWalker(),"event":None}
+    scene = Widget(size_hint_y=None,height=dp(280))
+    content.add_widget(scene)
+    content.add_widget(_wrapped_label("Cyan: left leg  |  Blue: right leg  |  Gold: COM projection  |  Green: support interval","13sp",body))
+    status = _wrapped_label("","16sp",accent,bold=True)
+    content.add_widget(status)
+    telemetry = _wrapped_label("","15sp",body)
+    content.add_widget(telemetry)
+    progress = ProgressBar(max=16,size_hint_y=None,height=dp(14))
+    content.add_widget(progress)
+    terrain = Spinner(text="Uneven",values=("Flat","Uneven"),size_hint_y=None,height=dp(44))
+    content.add_widget(terrain)
+    assistance = Spinner(text="Balance assist ON",values=("Balance assist ON","Balance assist OFF"),
+                         size_hint_y=None,height=dp(44))
+    content.add_widget(assistance)
+
+    def draw(*_):
+        r = state["robot"]
+        scale = max(.1,min(scene.height/2.05,scene.width/1.9))
+        cx = scene.center_x
+        cy = scene.y+scene.height*.20
+        def point(p):
+            return cx+(p[0]-r.hip_x)*scale,cy+p[1]*scale
+        def joint(p,color,radius=4):
+            x,y=point(p)
+            Color(*color)
+            Ellipse(pos=(x-dp(radius),y-dp(radius)),size=(dp(2*radius),dp(2*radius)))
+        def line(ps,color,width=3):
+            coords=[]
+            for p in ps:
+                coords.extend(point(p))
+            Color(*color)
+            Line(points=coords,width=width)
+        scene.canvas.clear()
+        with scene.canvas:
+            Color(.06,.11,.18,1)
+            Rectangle(pos=scene.pos,size=scene.size)
+            left=r.hip_x-scene.width/(2*scale)
+            right=r.hip_x+scene.width/(2*scale)
+            ground=[(left+(right-left)*i/80,r.height(left+(right-left)*i/80)) for i in range(81)]
+            line(ground,(.39,.52,.61,1),2)
+            a,b=r.support
+            line([(a,-.10),(b,-.10)],(.30,.85,.46,1) if r.margin>=0 else (1,.25,.25,1),5)
+            hip=(r.hip_x,r.hip_y)
+            for foot,color in reversed(list(zip(r.foot_positions,(accent,blue)))):
+                leg=r.leg(foot)
+                if leg:
+                    knee=leg[0]
+                    line([hip,knee,foot],color,5)
+                    joint(knee,body,4)
+                else:
+                    line([hip,foot],color,3)
+                line([(foot[0]-.08,foot[1]),(foot[0]+.13,foot[1])],color,4)
+                joint(foot,color,3)
+            tilt=radians(r.roll if not r.fallen else (48 if r.roll>=0 else -48))
+            shoulder=(hip[0]+.44*sin(tilt),hip[1]+.44*cos(tilt))
+            head=(shoulder[0]+.16*sin(tilt),shoulder[1]+.16*cos(tilt))
+            trunk=(1,.28,.28,1) if r.fallen else body
+            line([hip,shoulder],trunk,6)
+            joint(hip,body,5)
+            joint(shoulder,body,4)
+            joint(head,trunk,12)
+            # Counter-swing arms, schematic only.
+            swing=.13*sin(r.frame/8*3.14159)*(1 if r.swing=="left" else -1)
+            for sign,color in ((-1,blue),(1,accent)):
+                elbow=(shoulder[0]+sign*swing,shoulder[1]-.20)
+                hand=(elbow[0]-sign*.07,elbow[1]-.19)
+                line([shoulder,elbow,hand],color,3)
+            com=(r.com,r.hip_y+.25)
+            joint(com,gold,5)
+            line([com,(r.com,-.10)],gold,1.3)
+            joint((r.com,-.10),gold,4)
+
+    def refresh(*_):
+        r=state["robot"]
+        status.text=r.status
+        progress.value=r.steps
+        angles=[]
+        for name,foot in zip(("Left","Right"),r.foot_positions):
+            leg=r.leg(foot)
+            angles.append(f"{name} H/K/A: {leg[1]:+.0f} / {leg[2]:+.0f} / {leg[3]:+.0f} deg" if leg else name+": unreachable")
+        imu=(f"Lean: {r.roll:+.1f} deg | gyro: {r.gyro:+.1f} deg/s\n"
+             f"Horizontal accel: {r.accel:+.2f} m/s2" if r.sensor else "IMU FAULT")
+        telemetry.text=(f"Steps: {r.steps}/16  |  Approx. distance: {r.steps*r.step_length:.2f} m\n"
+                        f"Support: {'one foot' if r.phase=='swing' else 'two feet'}  |  Margin: {r.margin*100:+.1f} cm\n"
+                        +imu+"\n"+"\n".join(angles)+"\n"
+                        +f"Safety: {'FALL' if r.fallen else 'STOPPED' if r.stopped else 'READY'}")
+        draw()
+
+    def pause(*_):
+        if state["event"] is not None:
+            state["event"].cancel()
+            state["event"]=None
+
+    def reset(*_):
+        pause()
+        r=_CodaWalker()
+        r.terrain=terrain.text
+        r.hip_y=max(r.height(r.left),r.height(r.right))+.78
+        r.shift_height=r.hip_y
+        r.assist=assistance.text=="Balance assist ON"
+        state["robot"]=r
+        refresh()
+
+    def assist(*_):
+        state["robot"].assist=assistance.text=="Balance assist ON"
+        refresh()
+
+    terrain.bind(text=reset)
+    assistance.bind(text=assist)
+
+    def tick(*_):
+        if not state["robot"].tick():
+            pause()
+        refresh()
+
+    def single(*_):
+        pause()
+        tick()
+
+    def start(*_):
+        r=state["robot"]
+        if r.stopped or not r.sensor:
+            r.status="Restore IMU and recover before starting."
+        elif r.complete:
+            r.status="Course complete. Reset to walk again."
+        elif state["event"] is None:
+            state["event"]=Clock.schedule_interval(tick,r.dt)
+        refresh()
+
+    def pause_button(*_):
+        pause()
+        state["robot"].status="Paused. Start or Step to continue."
+        refresh()
+
+    def push(*_):
+        state["robot"].push()
+        refresh()
+
+    def stop(*_):
+        pause()
+        state["robot"].halt("EMERGENCY STOP latched.")
+        refresh()
+
+    def fault(*_):
+        pause()
+        r=state["robot"]
+        r.sensor=not r.sensor
+        if not r.sensor:
+            r.halt("Virtual IMU fault: movement stopped.")
+        else:
+            r.status="IMU restored. Recover to continue."
+        refresh()
+
+    def recover(*_):
+        pause()
+        state["robot"].recover()
+        refresh()
+
+    def button(label,callback,color=None):
+        b=Button(text=label,size_hint_y=None,height=dp(48))
+        if color:
+            b.background_color=color
+        b.bind(on_release=callback)
+        content.add_widget(b)
+
+    button("Start walking",start,(.3,.8,.5,1))
+    button("Single step frame",single)
+    button("Pause",pause_button)
+    button("Apply virtual push",push)
+    button("EMERGENCY STOP (virtual)",stop,(1,.25,.25,1))
+    button("Toggle IMU fault",fault)
+    button("Recover stable stance",recover)
+    button("Reset walking course",reset)
+    content.add_widget(_wrapped_label(
+        "Try Flat or Uneven, then turn balance assist off and apply a virtual push. "
+        "CODA shifts its weight before each foot lifts. The gold marker is a simplified center-of-mass projection. "
+        "Hip, knee and ankle angles come from planar geometry; simulated IMU readings come from lean and hip motion. "
+        "Recovery restages the virtual feet rather than simulating a real stand-up motion. "
+        "This is a quasi-static educational model, not full 3D dynamics or a real biped controller.",
+        "14sp",body))
+    scene.bind(pos=draw,size=draw)
+    screen.bind(on_leave=pause)
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    def leave(b):
+        pause()
+        go_back(b)
+    back.bind(on_release=leave)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    refresh()
+    return screen
+
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -4925,6 +5317,7 @@ def make_future_developments_screen(go_back):
         ("CODA Autonomous Robotics", "coda_autonomous_lab", _make_coda_autonomous_screen),
         ("CODA Vision & Navigation", "coda_vision_navigation", _make_coda_vision_screen),
         ("CODA Mobile Manipulator", "coda_mobile_manipulator", _make_coda_manipulator_screen),
+        ("CODA Humanoid Walking Lab", "coda_humanoid_walking", _make_coda_walking_screen),
         ("Smart Home", "smart_home_lab", _make_smart_home_screen),
         ("Quantum Computing Lab", "quantum_computing_lab", _make_quantum_lab_screen),
         ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
