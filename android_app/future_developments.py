@@ -45,8 +45,6 @@ ROADMAP = (
          "data, ISS and Starlink passes, and satellite orbits."),
         ("ATLAS learning missions", "Expand the orbit calculator into lessons on "
          "satellites, ISS pass prediction, lunar missions and asteroid observation."),
-        ("Antimatter propulsion concepts", "Explore theoretical spacecraft propulsion, "
-         "its energy and engineering constraints, separately from basic particle physics."),
     )),
     ("Energy, transport and materials", (
         ("Fusion Power Station", "Explore China’s fusion magnet research, "
@@ -5203,12 +5201,164 @@ def _make_coda_walking_screen(go_back):
 
 
 
+def _propulsion_kinematics(exhaust_fraction, mass_ratio, distance_ly, brake):
+    """Ideal relativistic rocket exercise, independent of any specific engine."""
+    from math import log, tanh, sqrt
+    if not (0 < exhaust_fraction <= 1 and mass_ratio > 1 and distance_ly > 0):
+        raise ValueError("Use a positive sublight exhaust fraction, ratio > 1 and distance > 0")
+    # Split the total log mass ratio equally between accelerating and braking.
+    rapidity = exhaust_fraction * log(mass_ratio) / (2 if brake else 1)
+    beta = tanh(rapidity)
+    gamma = 1 / sqrt(1-beta*beta)
+    earth_years = distance_ly / beta
+    return beta, gamma, earth_years, earth_years/gamma
+
+
+def _make_antimatter_propulsion_screen(go_back):
+    from kivy.graphics import Color, Rectangle, Ellipse, Line, Triangle
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="antimatter_propulsion_lab")
+    accent=(0,.875,1,1)
+    body=(.89,.92,.96,1)
+    gold=(1,.77,.29,1)
+    panel=BoxLayout(orientation="vertical",padding=dp(14),spacing=dp(8))
+    panel.add_widget(_wrapped_label("Antimatter Propulsion Concepts","22sp",accent,bold=True))
+    panel.add_widget(_wrapped_label("Theoretical spaceflight | Offline educational model","13sp",body))
+    scroll=ScrollView(do_scroll_x=False)
+    content=BoxLayout(orientation="vertical",spacing=dp(9),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def heading(label):
+        content.add_widget(_wrapped_label(label,"18sp",accent,bold=True))
+    def paragraph(label):
+        content.add_widget(_wrapped_label(label,"15sp",body))
+
+    heading("Could antimatter power a spacecraft?")
+    paragraph("Matter and antimatter can annihilate into other particles, including high-energy radiation. "
+              "Mass-energy is conserved. A spacecraft must also exchange momentum with its exhaust to accelerate. "
+              "Converting released energy into useful, directed propulsion is an unsolved engineering challenge.")
+    paragraph("Antimatter is not a source of free energy. Producing it, containing it, handling radiation, "
+              "and rejecting waste heat are major barriers. No working antimatter spacecraft is demonstrated here.")
+
+    heading("Ideal relativistic flight experiment")
+    paragraph("Compare hypothetical rocket performance without modelling an antimatter engine, "
+              "fuel inventory or reactor. The exhaust speed below is an assumed effective speed, not an experimental result.")
+    destinations={"1 AU (orbital scale)":1/63241.077,
+                  "5 AU (outer solar system scale)":5/63241.077,
+                  "Proxima Centauri (~4.24 ly)":4.24,
+                  "10 light-years":10.0}
+    destination=Spinner(text="Proxima Centauri (~4.24 ly)",values=tuple(destinations),
+                        size_hint_y=None,height=dp(48))
+    content.add_widget(destination)
+    mode=Spinner(text="Accelerate and brake",values=("Accelerate and brake","Flyby without braking"),
+                 size_hint_y=None,height=dp(48))
+    content.add_widget(mode)
+    speed_label=_wrapped_label("","15sp",body)
+    content.add_widget(speed_label)
+    exhaust=Slider(min=.01,max=.5,value=.2,step=.01,size_hint_y=None,height=dp(44))
+    content.add_widget(exhaust)
+    ratio_label=_wrapped_label("","15sp",body)
+    content.add_widget(ratio_label)
+    ratio=Slider(min=1.1,max=10,value=3,step=.1,size_hint_y=None,height=dp(44))
+    content.add_widget(ratio)
+    result=_wrapped_label("","16sp",accent,bold=True)
+    content.add_widget(result)
+    scene=Widget(size_hint_y=None,height=dp(145))
+    content.add_widget(scene)
+    legend=_wrapped_label("Cyan: spacecraft Earth-frame coast speed | Gold: speed of light limit","13sp",body)
+    content.add_widget(legend)
+    clock_label=_wrapped_label("","15sp",body)
+    content.add_widget(clock_label)
+
+    def format_years(years):
+        hours=years*365.25*24
+        if hours<2:
+            return f"{hours*60:.1f} min"
+        if hours<48:
+            return f"{hours:.2f} hours"
+        if years<1:
+            return f"{years*365.25:.2f} days"
+        return f"{years:.3f} years"
+
+    def draw(beta):
+        x,y=scene.x,scene.y
+        w,h=scene.width,scene.height
+        margin=dp(16)
+        track=max(1,w-2*margin)
+        scene.canvas.clear()
+        with scene.canvas:
+            Color(.07,.13,.21,1)
+            Rectangle(pos=scene.pos,size=scene.size)
+            Color(.24,.35,.44,1)
+            Rectangle(pos=(x+margin,y+h*.28),size=(track,dp(12)))
+            Color(*accent)
+            Rectangle(pos=(x+margin,y+h*.28),size=(track*beta,dp(12)))
+            Color(*gold)
+            Line(points=[x+margin+track,y+h*.20,x+margin+track,y+h*.49],width=2)
+            # Stylised spacecraft, not a propulsion system diagram.
+            sx=x+margin+track*beta
+            sx=max(x+dp(28),min(x+w-dp(28),sx))
+            sy=y+h*.67
+            Color(.72,.84,.95,1)
+            Triangle(points=[sx+dp(23),sy,sx-dp(14),sy+dp(10),sx-dp(14),sy-dp(10)])
+            Color(*accent)
+            Ellipse(pos=(sx-dp(5),sy-dp(4)),size=(dp(8),dp(8)))
+            Color(.25,.44,.59,1)
+            Line(points=[x+margin,y+h*.53,sx-dp(14),sy],width=1)
+
+    def update(*_):
+        dist=destinations[destination.text]
+        brake=mode.text=="Accelerate and brake"
+        beta,gamma,earth,ship=_propulsion_kinematics(exhaust.value,ratio.value,dist,brake)
+        speed_label.text=f"Assumed effective exhaust speed: {exhaust.value*100:.0f}% of c"
+        ratio_label.text=f"Ideal initial / final total rest mass ratio: {ratio.value:.1f} : 1"
+        result.text=(f"Coast speed: {beta*100:.2f}% of light speed\n"
+                     f"Earth-frame speed: {beta*299792.458:,.0f} km/s\n"
+                     +("Arrival: ideal braking to rest" if brake else "Arrival: high-speed flyby (does not stop)"))
+        clock_label.text=(f"Ideal coast duration, Earth frame: {format_years(earth)}\n"
+                          f"Elapsed time on spacecraft during coast: {format_years(ship)}\n"
+                          f"Light travel time: {format_years(dist)}\n"
+                          f"Time dilation factor: {gamma:.4f}")
+        draw(beta)
+
+    for widget,prop in ((destination,"text"),(mode,"text"),(exhaust,"value"),(ratio,"value")):
+        widget.bind(**{prop:update})
+    scene.bind(pos=update,size=update)
+    heading("How the calculation works")
+    paragraph("The ideal relativistic rocket equation gives v/c = tanh((u/c) ln(R)), "
+              "where u is effective exhaust speed and R is total initial mass divided by final mass. "
+              "For a symmetric acceleration and braking exercise, the logarithmic mass budget is split equally. "
+              "Cruise time uses special relativity. Burns are treated as instantaneous to illustrate the mathematics; "
+              "no thrust, power, fuel quantity, acceleration duration, shielding, gravity or actual orbital trajectory is modelled.")
+    heading("Engineering reality")
+    paragraph("Concept families: transferring energy to exhaust, directing particle momentum, "
+              "or photon-based thrust. These are broad theoretical ideas, not construction instructions. "
+              "Real performance depends on whether momentum can be directed efficiently and whether "
+              "radiation, thermal loads, containment and energy costs can be managed. The slider settings "
+              "are purely hypothetical; none establishes a feasible antimatter propulsion system.")
+    heading("Learning references")
+    paragraph("CERN – Antimatter: https://home.cern/science/physics/antimatter/\n"
+              "NASA – Astrorelativity, relativistic rocket equations: "
+              "https://ntrs.nasa.gov/citations/19640002246")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    update()
+    return screen
+
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
     ("Spacecraft Command Centre", "spacecraft_command_centre", _make_command_centre_screen),
     ("Mini Stargate", "mini_stargate", _make_stargate_screen),
     ("Time Dilation Lab", "time_dilation_lab", _make_time_dilation_screen),
+    ("Antimatter Propulsion Concepts", "antimatter_propulsion_lab", _make_antimatter_propulsion_screen),
     ("Quantum Spacetime Lab", "quantum_spacetime_lab", _make_spacetime_screen),
     ("Information & Chaos Lab", "information_chaos_lab", _make_information_lab_screen),
     ("Neuralink Simulator", "neuralink_simulator", _make_neuralink_screen),
