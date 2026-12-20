@@ -6927,7 +6927,177 @@ def _make_gw_observatory_screen(go_back):
     return screen
 
 
+def _pulsar_properties(mass_solar, radius_km, period_ms):
+    from math import pi
+    mass = mass_solar * 1.98847e30
+    radius = radius_km * 1000
+    density = mass / (4*pi*radius**3/3)
+    return density, 1000/period_ms
+
+
+def _pulsar_beam_angle(magnetic_deg, observer_deg, phase_deg):
+    from math import sin, cos, acos, radians, degrees
+    a, z, p = map(radians,(magnetic_deg,observer_deg,phase_deg))
+    dot = cos(a)*cos(z)+sin(a)*sin(z)*cos(p)
+    return degrees(acos(max(-1,min(1,dot))))
+
+
+def _make_pulsar_screen(go_back):
+    from kivy.graphics import Color, Rectangle, Line, Ellipse
+    from kivy.uix.widget import Widget
+    from math import sin, cos, radians, exp
+
+    screen = Screen(name="neutron_star_pulsar_lab")
+    accent, body = (0,.875,1,1), (.89,.92,.96,1)
+    gold, purple = (1,.77,.29,1), (.75,.55,1,1)
+    green = (.35,1,.65,1)
+    panel = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+    panel.add_widget(_wrapped_label("Neutron Star & Pulsar Lab","23sp",accent,bold=True))
+    panel.add_widget(_wrapped_label("Stellar remnants • Cosmic lighthouses","14sp",body))
+    scroll=ScrollView(do_scroll_x=False)
+    content=BoxLayout(orientation="vertical",spacing=dp(9),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    def label(s,color=body,bold=False,size="15sp"):
+        w=_wrapped_label(s,size,color,bold=bold)
+        content.add_widget(w)
+        return w
+    def heading(s):
+        return label(s,accent,True,"18sp")
+    def slider(lo,hi,v,step):
+        w=Slider(min=lo,max=hi,value=v,step=step,size_hint_y=None,height=dp(44))
+        content.add_widget(w)
+        return w
+    def button(s,cb):
+        w=Button(text=s,size_hint_y=None,height=dp(48))
+        w.bind(on_release=cb)
+        content.add_widget(w)
+        return w
+    def picture(height):
+        w=Widget(size_hint_y=None,height=dp(height))
+        content.add_widget(w)
+        return w
+
+    heading("1. A star packed into a city")
+    label("After some massive stars explode, their collapsed cores remain as neutron stars. "
+          "A neutron star can contain more mass than the Sun inside an object only tens of kilometres across. "
+          "Its matter is extraordinarily dense.")
+    mass_label=label("")
+    mass=slider(1.2,2.0,1.4,.1)
+    radius_label=label("")
+    radius=slider(10,14,12,.5)
+    period_label=label("")
+    period=slider(10,2000,100,10)
+    props=label("",accent,True,"16sp")
+    def update_props(*_):
+        density,frequency=_pulsar_properties(mass.value,radius.value,period.value)
+        mass_label.text=f"Model mass: {mass.value:.1f} solar masses"
+        radius_label.text=f"Model radius: {radius.value:.1f} km"
+        period_label.text=f"Rotation period: {period.value:.0f} milliseconds"
+        props.text=(f"Mean density: {density:.2e} kg/m³\n"
+                    f"Rotations per second: {frequency:.2f} Hz\n"
+                    f"Rotations per minute: {frequency*60:.0f}")
+    for ctrl in (mass,radius,period):
+        ctrl.bind(value=update_props)
+    label("Mean density uses the volume of an ordinary sphere, not a relativistic stellar structure model. "
+          "Not every mass and radius combination represents a stable neutron star.")
+    heading("2. Aim the cosmic lighthouse")
+    label("Pulsars are rotating neutron stars whose radiation beams repeatedly sweep across an observer's line of sight. "
+          "Jocelyn Bell Burnell discovered the first pulsar in 1967. Try changing its geometry.")
+    mag_label=label("")
+    tilt=slider(0,90,45,1)
+    obs_label=label("")
+    observer=slider(0,90,45,1)
+    phase_label=label("")
+    phase=slider(0,360,0,5)
+    dial=picture(160)
+    label("View down the rotation axis: purple ray is the projected magnetic pole, gold ray is the observer's projected direction. "
+          "Projection is illustrative; actual detection uses three-dimensional angles.",size="13sp")
+    detection=label("",accent,True,"16sp")
+    chart=picture(145)
+    label("One full rotation, 0° to 360°. Cyan is relative beam intensity, gold is your selected phase. "
+          "One magnetic pole and a smooth illustrative emission profile; not real telescope data.",size="13sp")
+    def redraw(*_):
+        a,z,p=tilt.value,observer.value,phase.value
+        angle=_pulsar_beam_angle(a,z,p)
+        mag_label.text=f"Magnetic pole tilt: {a:.0f}°"
+        obs_label.text=f"Observer angle: {z:.0f}°"
+        phase_label.text=f"Rotation phase: {p:.0f}°"
+        detection.text=(f"Beam-to-observer angle: {angle:.1f}°\n"+
+                        ("PULSE DETECTED in 12° cone" if angle<=12 else "Outside 12° detection cone"))
+        detection.color=green if angle<=12 else accent
+        cx,cy=dial.center_x,dial.center_y
+        r=max(1,min(dial.width,dial.height)*.40)
+        px=cx+r*sin(radians(a))*cos(radians(p))
+        py=cy+r*sin(radians(a))*sin(radians(p))
+        ox=cx+r*sin(radians(z))
+        dial.canvas.clear()
+        with dial.canvas:
+            Color(.035,.065,.12,1)
+            Rectangle(pos=dial.pos,size=dial.size)
+            Color(.22,.28,.38,1)
+            Line(circle=(cx,cy,r),width=1)
+            Color(*accent)
+            Ellipse(pos=(cx-dp(9),cy-dp(9)),size=(dp(18),dp(18)))
+            Color(*gold)
+            Line(points=[cx,cy,ox,cy],width=2)
+            Line(circle=(ox,cy,dp(5)),width=1.3)
+            Color(*purple)
+            Line(points=[cx,cy,px,py],width=2)
+            Ellipse(pos=(px-dp(4),py-dp(4)),size=(dp(8),dp(8)))
+        gx,gy=chart.x+dp(8),chart.y+dp(8)
+        w,h=max(1,chart.width-dp(16)),max(1,chart.height-dp(16))
+        points=[]
+        for i in range(181):
+            ang=_pulsar_beam_angle(a,z,i*2)
+            strength=exp(-.5*(ang/12)**2)
+            points.extend((gx+w*i/180,gy+h*.92*strength))
+        selected=exp(-.5*(angle/12)**2)
+        xx,yy=gx+w*p/360,gy+h*.92*selected
+        chart.canvas.clear()
+        with chart.canvas:
+            Color(.035,.065,.12,1)
+            Rectangle(pos=chart.pos,size=chart.size)
+            Color(.22,.28,.38,1)
+            Line(points=[gx,gy,gx+w,gy],width=1)
+            Color(*accent)
+            Line(points=points,width=1.5)
+            Color(*gold)
+            Line(points=[xx,gy,xx,gy+h],width=1)
+            Ellipse(pos=(xx-dp(4),yy-dp(4)),size=(dp(8),dp(8)))
+    for w in (tilt,observer,phase):
+        w.bind(value=redraw)
+    for w in (dial,chart):
+        w.bind(pos=redraw,size=redraw)
+    button("Advance rotation 45°",lambda *_: setattr(phase,"value",(phase.value+45)%360))
+    button("Align beam and observer",lambda *_: (setattr(tilt,"value",45),
+                                                setattr(observer,"value",45),setattr(phase,"value",0)))
+    label("Set the tilt and observer angle to 45°. At phase 0° you detect the beam; at 180° you do not. "
+          "Now move the observer to 90° to see why some rotating neutron stars are not visible as pulsars.")
+    heading("3. Knowledge check")
+    label("Why do we receive regular pulses from a pulsar?")
+    feedback=label("Choose your answer.",accent,True)
+    def answer(correct,*_):
+        feedback.text=("Correct! The rotating beam repeatedly crosses our line of sight."
+                       if correct else "Try again. The pulse pattern can be explained by a rotating natural source.")
+    button("A radiation beam sweeps past Earth",partial(answer,True))
+    button("The star switches on and off",partial(answer,False))
+    heading("NASA references")
+    label("https://science.nasa.gov/mission/hubble/science/science-behind-the-discoveries/hubble-pulsars/\n"
+          "https://science.nasa.gov/universe/stories/quick-reads/neutron-stars-are-weird/\n"
+          "Educational offline simulation, not a real pulsar observation or navigation system.")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    update_props()
+    redraw()
+    return screen
+
+
 LESSONS = (
+    ("Neutron Star & Pulsar Lab", "neutron_star_pulsar_lab", _make_pulsar_screen),
     ("Gravitational Wave Lab", "gravitational_wave_observatory", _make_gw_observatory_screen),
     ("Einstein Gravity Lab", "einstein_gravity_lab", _make_einstein_screen),
     ("Mars Exploration Lab", "mars_perseverance_lab", _make_mars_rover_screen),
