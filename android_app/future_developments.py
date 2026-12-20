@@ -6615,7 +6615,144 @@ def _make_mars_rover_screen(go_back):
     return screen
 
 
+def _einstein_lens(mass_solar, u):
+    """Point-mass thin-lens model; distances 1 and 8 kpc."""
+    g, c = 6.67430e-11, 299792458.0
+    solar_mass, kpc = 1.98847e30, 3.085677581491367e19
+    dl, ds = kpc, 8 * kpc
+    theta = sqrt(4 * g * mass_solar * solar_mass * (ds - dl) /
+                 (c * c * dl * ds)) * 206264806.247
+    if u == 0:
+        return theta, None, None, None
+    root = sqrt(u * u + 4)
+    return theta, theta * (u + root) / 2, theta * (u - root) / 2, (u*u + 2)/(u*root)
+
+
+def _make_einstein_screen(go_back):
+    from kivy.graphics import Color, Rectangle, Line, Ellipse
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="einstein_gravity_lab")
+    accent, body = (0,.875,1,1), (.89,.92,.96,1)
+    gold, violet, green = (1,.77,.29,1), (.75,.55,1,1), (.35,1,.65,1)
+    panel = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+    panel.add_widget(_wrapped_label("Einstein Gravity Lab", "24sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("General relativity • Gravitational lensing", "14sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(9), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def label(s, color=body, bold=False, size="15sp"):
+        w = _wrapped_label(s, size, color, bold=bold)
+        content.add_widget(w)
+        return w
+
+    def heading(s):
+        return label(s, accent, True, "18sp")
+
+    def slider(lo, hi, value, step):
+        w = Slider(min=lo, max=hi, value=value, step=step,
+                   size_hint_y=None, height=dp(44))
+        content.add_widget(w)
+        return w
+
+    def button(s, callback):
+        w = Button(text=s, size_hint_y=None, height=dp(48))
+        w.bind(on_release=callback)
+        content.add_widget(w)
+        return w
+
+    heading("1. How gravity bends light")
+    label("Einstein's general relativity describes gravity as the curvature of spacetime. "
+          "Light follows paths through that curved spacetime. A foreground mass can "
+          "distort and brighten the apparent image of a more distant star.")
+    label("This simplified model uses a point-mass lens 1 kiloparsec away and a background "
+          "star 8 kiloparsecs away. A kiloparsec is about 3,260 light-years.")
+    heading("2. Control the cosmic lens")
+    mass_label = label("")
+    mass = slider(.1, 10, 1, .1)
+    alignment_label = label("")
+    alignment = slider(0, 3, .5, .05)
+    button("Perfect alignment: Einstein ring", lambda *_: setattr(alignment, "value", 0))
+    button("Reset experiment", lambda *_: (setattr(mass, "value", 1), setattr(alignment, "value", .5)))
+    picture = Widget(size_hint_y=None, height=dp(200))
+    content.add_widget(picture)
+    label("Gold dot: lens centre • Green outline: unlensed source position", body)
+    label("Purple dots: apparent images • Cyan circle: Einstein radius (ring only at perfect alignment)", body)
+    label("Sky-plane view, marker sizes illustrative; scale stays fixed relative to the Einstein radius.", body, size="13sp")
+    result = label("", accent, True, "16sp")
+
+    def redraw(*_):
+        m, u = mass.value, alignment.value
+        theta, plus, minus, mag = _einstein_lens(m, u)
+        mass_label.text = f"Lens mass: {m:.1f} solar masses"
+        alignment_label.text = f"Source offset: {u:.2f} Einstein radii"
+        result.text = f"Einstein radius: {theta:.3f} milliarcseconds\n"
+        if mag is None:
+            result.text += ("Perfect alignment: an Einstein ring.\n"
+                            "The ideal point-source formula diverges here; real stars have finite size and brightness.")
+        else:
+            result.text += (f"Image positions: +{plus:.3f} and {minus:.3f} mas\n"
+                            f"Combined source brightness: {mag:.2f} times normal")
+        cx, cy = picture.center_x, picture.center_y
+        scale = max(1, min(picture.width / 8.2, picture.height / 3.1))
+        picture.canvas.clear()
+        with picture.canvas:
+            Color(.035,.065,.12,1)
+            Rectangle(pos=picture.pos, size=picture.size)
+            Color(.20,.27,.37,1)
+            Line(points=[picture.x+dp(8),cy,picture.right-dp(8),cy],width=1)
+            Color(*accent)
+            Line(circle=(cx,cy,scale),width=2 if u == 0 else 1)
+            Color(*gold)
+            Ellipse(pos=(cx-dp(5),cy-dp(5)),size=(dp(10),dp(10)))
+            Color(*green)
+            Line(circle=(cx+u*scale,cy+dp(12),dp(5)),width=1.4)
+            Line(points=[cx+u*scale,cy+dp(7),cx+u*scale,cy],width=1)
+            if mag is not None:
+                Color(*violet)
+                for pos in (plus, minus):
+                    px = cx + pos/theta*scale
+                    Ellipse(pos=(px-dp(5),cy-dp(5)),size=(dp(10),dp(10)))
+            else:
+                Color(*violet)
+                Line(circle=(cx,cy,scale),width=3)
+    for control in (mass, alignment):
+        control.bind(value=redraw)
+    picture.bind(pos=redraw,size=redraw)
+
+    heading("3. Perform Einstein's experiment")
+    label("Set the mass to 1 solar mass and note the Einstein radius. Then set it to "
+          "4 solar masses. The radius doubles because it grows with the square root of mass.")
+    label("Move the source closer to alignment: the combined brightness increases. "
+          "With perfect alignment the image becomes a ring in the ideal symmetric model.")
+    label("A stellar microlens usually produces images too close together for telescopes "
+          "to resolve. Astronomers can detect the changing total brightness instead.")
+    heading("4. Knowledge check")
+    label("What happens when mass, the background star and the observer line up exactly "
+          "in this ideal model?")
+    feedback = label("Choose your answer.", accent, True)
+    def answer(correct, *_):
+        feedback.text = ("Correct! An Einstein ring forms." if correct else
+                         "Try again. The mass bends the light into a ring; it does not stop light altogether.")
+    button("An Einstein ring forms", partial(answer, True))
+    button("Light stops completely", partial(answer, False))
+    heading("Learn more")
+    label("NASA Technical Reports Server: https://ntrs.nasa.gov/citations/20210024293\n"
+          "Educational offline model: assumes an isolated point mass, a thin lens, weak-field deflection "
+          "and a point source. Real galaxies and stars can produce more complex images.")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    redraw()
+    return screen
+
+
 LESSONS = (
+    ("Einstein Gravity Lab", "einstein_gravity_lab", _make_einstein_screen),
     ("Mars Exploration Lab", "mars_perseverance_lab", _make_mars_rover_screen),
     ("James Webb Telescope", "webb_telescope_lab", _make_webb_screen),
     ("Cassini-Huygens Mission", "cassini_huygens_lab", _make_cassini_screen),
