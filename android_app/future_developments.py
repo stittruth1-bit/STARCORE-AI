@@ -5939,7 +5939,221 @@ def _make_voyager_screen(go_back):
     return screen
 
 
+# Cassini-Huygens: historical replay and simplified atmospheric model.
+_CASSINI_EVENTS = (
+    ("15 Oct 1997", "Launch", "Cassini and ESA's Huygens probe began their journey to Saturn."),
+    ("30 Jun 2004 (PDT)", "Saturn orbit", "Cassini entered orbit around Saturn after gravity assists and years of travel."),
+    ("25 Dec 2004", "Probe separation", "Huygens separated from Cassini and coasted towards Titan."),
+    ("14 Jan 2005", "Titan landing", "Huygens descended by parachute and sent its observations through Cassini."),
+    ("2005 onward", "Enceladus", "Cassini discovered material erupting from the south polar region; evidence later established a subsurface ocean."),
+    ("April–September 2017", "Grand Finale", "Cassini made 22 passes between Saturn and the rings."),
+    ("15 Sep 2017", "End of mission", "Cassini entered Saturn's atmosphere intentionally to protect its potentially habitable moons from contamination."),
+)
+
+_CASSINI_DESCENT = (
+    ("ENTRY", "Heat shield protects the probe during atmospheric entry."),
+    ("MAIN PARACHUTE", "The parachute slows descent and enables atmospheric measurements."),
+    ("SMALLER PARACHUTE", "A smaller parachute permits a quicker descent as the atmosphere thickens."),
+    ("SURFACE", "The lander reaches Titan. It continues transmitting surface science to Cassini while the relay is available."),
+)
+
+
+def _cassini_terminal_speed(mass_kg, area_m2, density, gravity, drag_coefficient=1.5):
+    """Ideal vertical terminal speed with constant local atmospheric properties."""
+    return sqrt(2 * mass_kg * gravity / (density * drag_coefficient * area_m2))
+
+
+def _make_cassini_screen(go_back):
+    from kivy.graphics import Color, Ellipse, Rectangle, Line
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="cassini_huygens_lab")
+    accent, body, gold = (0,.875,1,1), (.89,.92,.96,1), (1,.77,.29,1)
+    panel = BoxLayout(orientation="vertical",padding=dp(14),spacing=dp(8))
+    panel.add_widget(_wrapped_label("Cassini-Huygens","23sp",accent,bold=True))
+    panel.add_widget(_wrapped_label("Saturn System Mission Lab | Offline","14sp",body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical",spacing=dp(9),size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+
+    def label(s, c=body, bold=False, size="15sp"):
+        w = _wrapped_label(s,size,c,bold=bold)
+        content.add_widget(w)
+        return w
+    def heading(s):
+        return label(s,accent,True,"18sp")
+    def slider(lo,hi,value,step):
+        w=Slider(min=lo,max=hi,value=value,step=step,size_hint_y=None,height=dp(44))
+        content.add_widget(w)
+        return w
+    def button(s,cb):
+        w=Button(text=s,size_hint_y=None,height=dp(48))
+        w.bind(on_release=cb)
+        content.add_widget(w)
+        return w
+    def picture(height):
+        w=Widget(size_hint_y=None,height=dp(height))
+        content.add_widget(w)
+        return w
+
+    heading("1. Mission history")
+    saturn=picture(150)
+    def draw_saturn(*_):
+        cx,cy=saturn.center_x,saturn.center_y
+        r=max(1,min(saturn.width*.16,saturn.height*.28))
+        saturn.canvas.clear()
+        with saturn.canvas:
+            Color(.06,.10,.18,1)
+            Rectangle(pos=saturn.pos,size=saturn.size)
+            Color(.76,.66,.46,1)
+            for k in (2.7,2.5,2.3,2.05):
+                Line(ellipse=(cx-k*r,cy-.34*k*r,2*k*r,.68*k*r),width=1.4)
+            Color(.90,.74,.45,1)
+            Ellipse(pos=(cx-r,cy-r),size=(2*r,2*r))
+            Color(.68,.51,.32,1)
+            for f in (-.45,-.18,.16,.4):
+                half=r*sqrt(1-f*f)
+                Line(points=[cx-half,cy+f*r,cx+half,cy+f*r],width=1.1)
+            Color(.85,.75,.55,1)
+            for k in (2.7,2.5,2.3,2.05):
+                Line(ellipse=(cx-k*r,cy-.34*k*r,2*k*r,.68*k*r,180,360),width=1.4)
+    saturn.bind(pos=draw_saturn,size=draw_saturn)
+    label("Saturn and its ring system (schematic, not to scale).")
+    event=[0]
+    evt_title=label("",gold,True,"17sp")
+    evt_info=label("")
+    row=BoxLayout(size_hint_y=None,height=dp(48),spacing=dp(8))
+    prev=Button(text="Previous")
+    nxt=Button(text="Next milestone")
+    row.add_widget(prev)
+    row.add_widget(nxt)
+    content.add_widget(row)
+    def update_event(*_):
+        date,title,info=_CASSINI_EVENTS[event[0]]
+        evt_title.text=date+" | "+title
+        evt_info.text=info+f"\nMilestone {event[0]+1} of {len(_CASSINI_EVENTS)}"
+        prev.disabled=event[0]==0
+        nxt.disabled=event[0]==len(_CASSINI_EVENTS)-1
+    def move_event(delta,*_):
+        event[0]=min(len(_CASSINI_EVENTS)-1,max(0,event[0]+delta))
+        update_event()
+    prev.bind(on_release=partial(move_event,-1))
+    nxt.bind(on_release=partial(move_event,1))
+
+    heading("2. Huygens descent replay")
+    label("The historic descent lasted about 147 minutes. Cassini received data for about 70 more minutes after landing. Step through the four simplified mission phases.")
+    phase=[0]
+    phase_title=label("",gold,True,"17sp")
+    phase_text=label("")
+    descent=picture(170)
+    def update_descent(*_):
+        i=phase[0]
+        title,description=_CASSINI_DESCENT[i]
+        phase_title.text=title
+        phase_text.text=description
+        x=descent.center_x
+        floor=descent.y+dp(22)
+        y=floor+(descent.height-dp(68))*(3-i)/3+dp(8)
+        descent.canvas.clear()
+        with descent.canvas:
+            Color(.24,.15,.10,1)
+            Rectangle(pos=descent.pos,size=descent.size)
+            Color(.72,.43,.18,1)
+            Rectangle(pos=(descent.x,descent.y),size=(descent.width,dp(22)))
+            Color(*gold)
+            Ellipse(pos=(x-dp(12),y-dp(6)),size=(dp(24),dp(12)))
+            if i in (1,2):
+                span=dp(58 if i==1 else 35)
+                Color(.92,.85,.69,1)
+                Line(ellipse=(x-span/2,y+dp(16),span,dp(24),0,180),width=2)
+                Line(points=[x-span/2,y+dp(28),x,y+dp(4),x+span/2,y+dp(28)],width=1)
+            elif i==0:
+                Color(1,.43,.15,1)
+                Line(points=[x-dp(15),y-dp(8),x,y-dp(20),x+dp(15),y-dp(8)],width=2)
+            if i==3:
+                Color(*accent)
+                Line(points=[x+dp(13),y+dp(5),x+dp(38),y+dp(35)],width=1.6)
+        advance.disabled=i==3
+    def advance_phase(*_):
+        phase[0]=min(3,phase[0]+1)
+        update_descent()
+    def reset_descent(*_):
+        phase[0]=0
+        update_descent()
+    advance=button("Advance descent phase",advance_phase)
+    button("Reset descent",reset_descent)
+    descent.bind(pos=update_descent,size=update_descent)
+    label("Illustration: phase steps are not elapsed time or real altitude.")
+
+    heading("3. Parachute engineering lab")
+    label("Compare the same hypothetical falling probe on Earth and Titan near the surface. Use gravity and atmospheric density to explore how a parachute affects terminal speed.")
+    mass_label=label("")
+    mass=slider(50,400,200,10)
+    area_label=label("")
+    area=slider(5,100,30,5)
+    output=label("",accent,True,"16sp")
+    graph=picture(92)
+    def update_chute(*_):
+        m,a=mass.value,area.value
+        titan=_cassini_terminal_speed(m,a,5.43,1.35)
+        earth=_cassini_terminal_speed(m,a,1.225,9.81)
+        mass_label.text=f"Probe mass: {m:.0f} kg"
+        area_label.text=f"Parachute area: {a:.0f} m²"
+        output.text=(f"Titan terminal speed: {titan:.2f} m/s ({titan*3.6:.1f} km/h)\n"
+                     f"Earth terminal speed: {earth:.2f} m/s ({earth*3.6:.1f} km/h)\n"
+                     f"Titan impact energy at that speed: {0.5*m*titan*titan:.0f} J")
+        graph.canvas.clear()
+        with graph.canvas:
+            Color(.06,.10,.18,1)
+            Rectangle(pos=graph.pos,size=graph.size)
+            width=max(1,graph.width-dp(20))
+            for speed,color,y in ((titan,accent,graph.y+dp(52)),(earth,gold,graph.y+dp(18))):
+                Color(.22,.29,.36,1)
+                Rectangle(pos=(graph.x+dp(10),y),size=(width,dp(13)))
+                Color(*color)
+                Rectangle(pos=(graph.x+dp(10),y),size=(width*min(1,speed/35),dp(13)))
+    mass.bind(value=update_chute)
+    area.bind(value=update_chute)
+    graph.bind(pos=update_chute,size=update_chute)
+    label("Bars: cyan = Titan, gold = Earth; fixed 0–35 m/s scale, bars saturate above 35 m/s. The model assumes constant near-surface density, vertical motion, drag coefficient 1.5 and no winds. It is not a real landing design or a full atmospheric trajectory.")
+
+    heading("4. Explore the moons")
+    subjects={
+        "Titan":"Thick nitrogen atmosphere, methane weather and hydrocarbon lakes. Huygens directly measured the atmosphere and imaged the surface.",
+        "Enceladus":"Jets release ice grains and vapour from the south polar region. Cassini found evidence for a subsurface salty ocean and chemistry relevant to habitability. No life was detected.",
+        "Saturn's rings":"Mostly water ice, with particles spanning many sizes. Cassini investigated ring structure and particles during the mission."
+    }
+    target=Spinner(text="Titan",values=tuple(subjects),size_hint_y=None,height=dp(48))
+    content.add_widget(target)
+    science=label(subjects["Titan"])
+    target.bind(text=lambda _,s:setattr(science,"text",subjects[s]))
+    heading("5. Astrobiology knowledge check")
+    label("Does finding an ocean and organic molecules prove that life exists on Enceladus?")
+    feedback=label("Choose an answer.")
+    def check(correct,*_):
+        feedback.text=("Correct. Habitability and evidence of life are distinct; more measurements are needed."
+                       if correct else "Not necessarily. An ocean and organic molecules can exist without life.")
+    button("Yes, it proves life exists",partial(check,False))
+    button("No, more evidence is needed",partial(check,True))
+    heading("References")
+    label("NASA Cassini: https://science.nasa.gov/mission/cassini/\n"
+          "ESA Cassini-Huygens operations: https://www.esa.int/articles/about-us/directorates/operations/cassini-huygens-operations\n"
+          "Atmospheric assumptions: NASA/TM-20220016292. Historic mission, not live telemetry.")
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back=Button(text="Back",size_hint_y=None,height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    draw_saturn()
+    update_event()
+    update_descent()
+    update_chute()
+    return screen
+
+
 LESSONS = (
+    ("Cassini-Huygens Mission", "cassini_huygens_lab", _make_cassini_screen),
     ("Voyager 1 & 2", "voyager_interstellar_lab", _make_voyager_screen),
     ("New Horizons Mission", "new_horizons_mission", _make_new_horizons_screen),
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
