@@ -4454,6 +4454,363 @@ def _make_coda_vision_screen(go_back):
 
 
 
+class _CodaManipulator:
+    """Synthetic rail-mounted mobile manipulator with planar inverse kinematics."""
+    upper, fore = 30.0, 25.0
+    home = (18.0, 24.0)
+    pick = (38.0, 4.0)
+    drop = (34.0, 8.0)
+    stations = {"Red A": 1, "Blue B": 3, "Red C": 4}
+    colors = {"Red A": "Red", "Blue B": "Blue", "Red C": "Red"}
+    bins = {"Red": 0, "Blue": 2}
+    # Fictional calibrated force windows, in simulation units only.
+    force_limits = {"Red A": (3, 7), "Blue B": (2, 5), "Red C": (4, 8)}
+
+    def __init__(self):
+        self.base = 0
+        self.hand = self.home
+        self.pending = dict(self.stations)
+        self.sorted = {"Red": [], "Blue": []}
+        self.target = None
+        self.payload = None
+        self.phase = "scan"
+        self.camera = True
+        self.obstruction = False
+        self.stopped = False
+        self.auto_force = True
+        self.force = 4.0
+        self.actual_force = 0.0
+        self.ticks = 0
+        self.status = "Ready to scan the component stations."
+
+    @classmethod
+    def ik(cls, point):
+        from math import acos, atan2, cos, sin, degrees
+        x, y = point
+        c = (x*x + y*y - cls.upper**2 - cls.fore**2)/(2*cls.upper*cls.fore)
+        if not -1-1e-9 <= c <= 1+1e-9:
+            return None
+        elbow = acos(max(-1, min(1, c)))
+        shoulder = atan2(y,x)-atan2(cls.fore*sin(elbow),cls.upper+cls.fore*cos(elbow))
+        joint = (cls.upper*cos(shoulder), cls.upper*sin(shoulder))
+        end = (joint[0]+cls.fore*cos(shoulder+elbow),
+               joint[1]+cls.fore*sin(shoulder+elbow))
+        return degrees(shoulder), degrees(elbow), joint, end
+
+    def halt(self, message):
+        self.stopped = True
+        self.status = message
+
+    def reset_stop(self):
+        if not self.camera or self.obstruction:
+            self.status = "Reset blocked: restore camera and clear obstruction."
+            return
+        self.stopped = False
+        self.status = "Safety latch reset. Start or Step to resume."
+
+    def _travel(self, destination):
+        if self.hand != self.home:
+            self.halt("STOPPED: retract arm before moving the base.")
+            return False
+        if self.base != destination:
+            self.base += 1 if destination > self.base else -1
+        return self.base == destination
+
+    def _reach(self, destination):
+        from math import hypot
+        dx, dy = destination[0]-self.hand[0], destination[1]-self.hand[1]
+        distance = hypot(dx, dy)
+        point = destination if distance <= 5 else (
+            self.hand[0]+5*dx/distance, self.hand[1]+5*dy/distance)
+        if self.ik(point) is None:
+            self.halt("STOPPED: target beyond arm reach.")
+            return False
+        self.hand = point
+        return self.hand == destination
+
+    def tick(self):
+        if self.stopped or not self.camera or self.obstruction:
+            self.halt("STOPPED: safety latch, sensor fault or obstruction.")
+            return False
+        if self.phase == "complete":
+            return False
+        self.ticks += 1
+        if self.phase == "scan":
+            if not self.pending:
+                self.phase = "complete"
+                self.status = "MISSION COMPLETE: all parts sorted and arm stowed."
+                return False
+            self.target = min(self.pending, key=lambda name: (abs(self.pending[name]-self.base), name))
+            self.phase = "approach"
+            self.status = "Camera identified " + self.target
+        elif self.phase == "approach":
+            self.status = "Moving base to " + self.target
+            if self._travel(self.pending[self.target]):
+                self.phase = "extend"
+        elif self.phase == "extend":
+            self.status = "Solving joint angles and extending arm"
+            if self._reach(self.pick):
+                self.phase = "grip"
+        elif self.phase == "grip":
+            low, high = self.force_limits[self.target]
+            self.actual_force = (low+high)/2 if self.auto_force else self.force
+            if self.actual_force < low:
+                self.halt("Grip rejected: simulated slip. Increase force or enable Auto.")
+                return False
+            if self.actual_force > high:
+                self.halt("Grip rejected: simulated pressure limit. Reduce force or enable Auto.")
+                return False
+            self.payload = self.target
+            del self.pending[self.target]
+            self.phase = "retract"
+            self.status = "Grip verified: " + self.payload
+        elif self.phase == "retract":
+            self.status = "Retracting arm before base movement"
+            if self._reach(self.home):
+                self.phase = "transport"
+        elif self.phase == "transport":
+            color = self.colors[self.payload]
+            self.status = "Transporting to " + color + " bin"
+            if self._travel(self.bins[color]):
+                self.phase = "place"
+        elif self.phase == "place":
+            self.status = "Extending arm over matching bin"
+            if self._reach(self.drop):
+                self.phase = "release"
+        elif self.phase == "release":
+            color = self.colors[self.payload]
+            if self.base != self.bins[color] or self.hand != self.drop:
+                self.halt("STOPPED: placement not verified.")
+                return False
+            self.sorted[color].append(self.payload)
+            self.status = "Placed " + self.payload + " in " + color + " bin"
+            self.payload = None
+            self.actual_force = 0.0
+            self.phase = "stow"
+        elif self.phase == "stow":
+            self.status = "Stowing arm"
+            if self._reach(self.home):
+                self.target = None
+                self.phase = "scan"
+        return not self.stopped
+
+
+def _make_coda_manipulator_screen(go_back):
+    from kivy.clock import Clock
+    from kivy.graphics import Color, Rectangle, Ellipse, Line
+    from kivy.uix.widget import Widget
+
+    screen = Screen(name="coda_mobile_manipulator")
+    accent = (0, .875, 1, 1)
+    body = (.89, .92, .96, 1)
+    red, blue = (.96,.29,.36,1), (.26,.55,1,1)
+    panel = BoxLayout(orientation="vertical", padding=dp(14), spacing=dp(8))
+    panel.add_widget(_wrapped_label("CODA Mobile Manipulator", "22sp", accent, bold=True))
+    panel.add_widget(_wrapped_label("Vision-guided pick and place | Offline simulation", "13sp", body))
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
+    content.bind(minimum_height=content.setter("height"))
+    state = {"robot": _CodaManipulator(), "event": None}
+
+    rail = Widget(size_hint_y=None, height=dp(100))
+    arm = Widget(size_hint_y=None, height=dp(205))
+    content.add_widget(rail)
+    content.add_widget(_wrapped_label("Rail: cyan = mobile base; coloured parts and outlined sorting bins.", "13sp", body))
+    content.add_widget(arm)
+    status = _wrapped_label("", "16sp", accent, bold=True)
+    content.add_widget(status)
+    telemetry = _wrapped_label("", "15sp", body)
+    content.add_widget(telemetry)
+
+    mode = Spinner(text="Automatic grip", values=("Automatic grip", "Manual grip"),
+                   size_hint_y=None, height=dp(44))
+    content.add_widget(mode)
+    force_label = _wrapped_label("", "15sp", body)
+    force = Slider(min=0, max=10, value=4, step=.5, size_hint_y=None, height=dp(42))
+    content.add_widget(force_label)
+    content.add_widget(force)
+
+    def draw(*_):
+        r = state["robot"]
+        unit = max(1, rail.width/5)
+        def center(i):
+            return rail.x+(i+.5)*unit
+        rail.canvas.clear()
+        with rail.canvas:
+            y = rail.y+rail.height*.34
+            Color(.32,.42,.53,1)
+            Line(points=[center(0),y,center(4),y],width=2)
+            for i in range(5):
+                Color(.35,.46,.56,1)
+                Line(points=[center(i),y-5,center(i),y+5],width=1)
+            for color, i in r.bins.items():
+                Color(*(red if color=="Red" else blue))
+                Line(rectangle=(center(i)-unit*.31,y+dp(12),unit*.62,dp(26)),width=2)
+                for k in range(len(r.sorted[color])):
+                    Ellipse(pos=(center(i)-unit*.22+k*unit*.22,y+dp(18)),
+                            size=(unit*.18,unit*.18))
+            for name, i in r.pending.items():
+                Color(*(red if r.colors[name]=="Red" else blue))
+                Ellipse(pos=(center(i)-unit*.14,y+dp(14)),size=(unit*.28,unit*.28))
+            Color(*(red if r.stopped else accent))
+            Rectangle(pos=(center(r.base)-unit*.31,y-dp(18)),size=(unit*.62,dp(16)))
+
+        scale = max(.1,min(arm.width/75,arm.height/80))
+        ox,oy = arm.x+arm.width*.23,arm.y+arm.height*.44
+        def point(p):
+            return ox+p[0]*scale,oy+p[1]*scale
+        arm.canvas.clear()
+        with arm.canvas:
+            Color(.30,.41,.52,1)
+            Line(points=[arm.x,oy,arm.right,oy],width=1)
+            Line(points=[ox,arm.y,ox,arm.top],width=1)
+            # Target markers and current two-link arm.
+            for p,color in ((r.pick,(.95,.75,.25,1)),(r.drop,(.38,.85,.52,1))):
+                x,y = point(p)
+                Color(*color)
+                Line(circle=(x,y,dp(5)),width=1.3)
+            solution = r.ik(r.hand)
+            if solution:
+                _,_,joint,end = solution
+                jx,jy = point(joint)
+                ex,ey = point(end)
+                Color(*(red if r.stopped else accent))
+                Line(points=[ox,oy,jx,jy,ex,ey],width=4)
+                for x,y in ((ox,oy),(jx,jy)):
+                    Ellipse(pos=(x-dp(6),y-dp(6)),size=(dp(12),dp(12)))
+                Color(1,.83,.30,1)
+                Line(points=[ex-dp(5),ey+dp(5),ex-dp(5),ey-dp(5),
+                             ex+dp(5),ey-dp(5),ex+dp(5),ey+dp(5)],width=2)
+                if r.payload:
+                    Color(*(red if r.colors[r.payload]=="Red" else blue))
+                    Ellipse(pos=(ex-dp(5),ey-dp(7)),size=(dp(10),dp(10)))
+
+    def refresh(*_):
+        r = state["robot"]
+        status.text = r.status
+        solution = r.ik(r.hand)
+        angles = f"{solution[0]:.1f} / {solution[1]:.1f} degrees" if solution else "Unavailable"
+        telemetry.text = (f"Station: {r.base}  |  Cycle: {r.phase}\n"
+                          f"Camera: {'ONLINE' if r.camera else 'FAULT'}  |  Safety: {'STOPPED' if r.stopped else 'READY'}\n"
+                          f"Target: {r.target or 'None'}  |  Held: {r.payload or 'None'}\n"
+                          f"Shoulder / elbow: {angles}\n"
+                          f"Grip: {r.actual_force:.1f} simulated units\n"
+                          f"Sorted: {sum(map(len,r.sorted.values()))}/3  |  Red: {len(r.sorted['Red'])}  Blue: {len(r.sorted['Blue'])}")
+        force_label.text = f"Manual grip setting: {force.value:.1f} simulated units"
+        draw()
+
+    def controls(*_):
+        r = state["robot"]
+        r.auto_force = mode.text == "Automatic grip"
+        r.force = force.value
+        refresh()
+
+    mode.bind(text=controls)
+    force.bind(value=controls)
+
+    def pause(*_):
+        if state["event"] is not None:
+            state["event"].cancel()
+            state["event"] = None
+
+    def step(dt=0):
+        if not state["robot"].tick():
+            pause()
+        refresh()
+
+    def single(*_):
+        pause()
+        step()
+
+    def start(*_):
+        r = state["robot"]
+        if r.stopped or not r.camera or r.obstruction:
+            r.status = "Clear fault and reset safety latch first."
+        elif r.phase == "complete":
+            r.status = "Mission complete. Reset cell to repeat."
+        elif state["event"] is None:
+            state["event"] = Clock.schedule_interval(step,.18)
+        refresh()
+
+    def pause_button(*_):
+        pause()
+        state["robot"].status = "Paused. Start or Single Step to resume."
+        refresh()
+
+    def stop(*_):
+        pause()
+        state["robot"].halt("EMERGENCY STOP latched.")
+        refresh()
+
+    def fault(*_):
+        pause()
+        r = state["robot"]
+        r.camera = not r.camera
+        if not r.camera:
+            r.halt("Camera fault: movement stopped.")
+        else:
+            r.status = "Camera restored. Reset safety latch."
+        refresh()
+
+    def obstruction(*_):
+        pause()
+        r = state["robot"]
+        r.obstruction = not r.obstruction
+        if r.obstruction:
+            r.halt("Obstruction detected: movement stopped.")
+        else:
+            r.status = "Obstruction clear. Reset safety latch."
+        refresh()
+
+    def reset_stop(*_):
+        pause()
+        state["robot"].reset_stop()
+        refresh()
+
+    def reset(*_):
+        pause()
+        state["robot"] = _CodaManipulator()
+        controls()
+
+    def button(label, callback, color=None):
+        b = Button(text=label,size_hint_y=None,height=dp(48))
+        if color:
+            b.background_color = color
+        b.bind(on_release=callback)
+        content.add_widget(b)
+
+    button("Start sorting mission",start,(.3,.8,.5,1))
+    button("Single step",single)
+    button("Pause",pause_button)
+    button("EMERGENCY STOP (virtual)",stop,(1,.25,.25,1))
+    button("Toggle camera fault",fault)
+    button("Toggle obstruction",obstruction)
+    button("Reset safety latch",reset_stop)
+    button("Reset sorting cell",reset)
+    content.add_widget(_wrapped_label(
+        "Inverse kinematics calculates two joint angles from a desired hand position. "
+        "The base may travel only when the arm is retracted. Try Manual grip at 0 or 10 "
+        "to see how the virtual grip check prevents collection; then select Automatic grip "
+        "and reset the safety latch. Camera recognition, pressure limits and collision inputs "
+        "are synthetic. This planar training model is not a physical robot controller.",
+        "14sp",body))
+    rail.bind(pos=draw,size=draw)
+    arm.bind(pos=draw,size=draw)
+    screen.bind(on_leave=pause)
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+    back = Button(text="Back",size_hint_y=None,height=dp(48))
+    def leave(b):
+        pause()
+        go_back(b)
+    back.bind(on_release=leave)
+    panel.add_widget(back)
+    screen.add_widget(panel)
+    refresh()
+    return screen
+
+
+
 LESSONS = (
     ("Super Heavy Booster 24", "super_heavy_booster_24", _make_booster24_screen),
     ("Mission Control Live", "live_mission_control", _make_live_mission_screen),
@@ -4567,6 +4924,7 @@ def make_future_developments_screen(go_back):
         ("CODA Robotics Lab", "coda_robotics_lab", _make_coda_robotics_screen),
         ("CODA Autonomous Robotics", "coda_autonomous_lab", _make_coda_autonomous_screen),
         ("CODA Vision & Navigation", "coda_vision_navigation", _make_coda_vision_screen),
+        ("CODA Mobile Manipulator", "coda_mobile_manipulator", _make_coda_manipulator_screen),
         ("Smart Home", "smart_home_lab", _make_smart_home_screen),
         ("Quantum Computing Lab", "quantum_computing_lab", _make_quantum_lab_screen),
         ("Particle Physics Lab", "particle_physics_lab", _make_particle_physics_screen),
