@@ -1,3 +1,4 @@
+
 name: STARCORE APK (Direct Build)
 
 on:
@@ -38,11 +39,22 @@ jobs:
         working-directory: android_app
         shell: bash
         run: |
-          buildozer -v android debug < <(yes)
+          set -o pipefail
+          buildozer -v android debug < <(yes) 2>&1 | tee build.log
 
-      - name: Upload STARCORE APK
+      - name: Show build error
+        if: failure()
+        working-directory: android_app
+        run: |
+          echo "========== LAST 100 BUILD LOG LINES =========="
+          tail -n 100 build.log || true
+
+      - name: Upload APK and build log
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: STARCORE-Android-APK
-          path: android_app/bin/*.apk
-          if-no-files-found: error
+          name: STARCORE-Build-Results
+          path: |
+            android_app/bin/*.apk
+            android_app/build.log
+          if-no-files-found: warn
