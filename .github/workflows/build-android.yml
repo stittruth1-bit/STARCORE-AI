@@ -23,15 +23,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-          
-      - name: Install Android AIDL
-        run: |
-          yes | sdkmanager --licenses
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0"
-          echo "$ANDROID_HOME/build-tools/35.0.0" >> $GITHUB_PATH
-          ls -l "$ANDROID_HOME/build-tools/35.0.0/aidl"
-          which aidl
-
 
       - name: Install Android dependencies
         run: |
@@ -41,21 +32,47 @@ jobs:
             pkg-config zlib1g-dev libncurses-dev \
             cmake libffi-dev libssl-dev
 
-      - name: Install Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install stable Android packages
+      - name: Configure Android SDK and AIDL
+        shell: bash
         run: |
-          sdkmanager --install \
+          export ANDROID_HOME=/usr/local/lib/android/sdk
+          export ANDROID_SDK_ROOT=$ANDROID_HOME
+          export ANDROIDSDK=$ANDROID_HOME
+
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROIDSDK=$ANDROIDSDK" >> "$GITHUB_ENV"
+
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" \
+            -type f -name sdkmanager | sort -V | tail -n 1)
+
+          if [ -z "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
+            exit 1
+          fi
+
+          echo "Using: $SDKMANAGER"
+
+          yes | "$SDKMANAGER" --licenses
+
+          "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
-          yes | sdkmanager --licenses
+
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_PATH"
+
+          echo "Checking AIDL..."
+          ls -l "$ANDROID_HOME/build-tools/35.0.0/aidl"
+          test -x "$ANDROID_HOME/build-tools/35.0.0/aidl"
+
+          echo "AIDL check passed"
 
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip
-          python -m pip install "buildozer==1.6.0" "Cython==0.29.36"
+          python -m pip install "Cython==0.29.36"
+          python -m pip install "buildozer==1.6.0"
           buildozer --version
 
       - name: Build STARCORE APK
@@ -74,3 +91,4 @@ jobs:
             android_app/bin/*.apk
             android_app/build.log
           if-no-files-found: warn
+
