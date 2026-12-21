@@ -578,6 +578,288 @@ from modules.mars_lab import (
     impact_energy,
 )
 
+class MarsLabScreen(Screen):
+
+    def __init__(self, go_back):
+        super().__init__(name="mars_lab")
+
+        panel = BoxLayout(
+            orientation="vertical",
+            padding=dp(12),
+            spacing=dp(8),
+        )
+
+        panel.add_widget(Label(
+            text="MARS RESEARCH LABORATORY",
+            font_size="21sp",
+            bold=True,
+            color=(0, 0.875, 1, 1),
+            size_hint_y=None,
+            height=dp(48),
+        ))
+
+        scroll = ScrollView(do_scroll_x=False)
+        content = BoxLayout(
+            orientation="vertical",
+            spacing=dp(8),
+            size_hint_y=None,
+        )
+        content.bind(minimum_height=content.setter("height"))
+
+        facts = "\n".join(
+            f"[b]{key}:[/b] {value}"
+            for key, value in MARS_FACTS.items()
+        )
+
+        research = Label(
+            text=f"[b]MARS RESEARCH DATABASE[/b]\n\n{facts}",
+            markup=True,
+            halign="left",
+            valign="top",
+            size_hint_y=None,
+        )
+        research.bind(
+            width=lambda widget, width:
+                setattr(widget, "text_size", (width, None)),
+            texture_size=lambda widget, size:
+                setattr(widget, "height", size[1]),
+        )
+        content.add_widget(research)
+
+        content.add_widget(Label(
+            text="[b]RESEARCH CALCULATORS[/b]",
+            markup=True,
+            size_hint_y=None,
+            height=dp(38),
+        ))
+
+        self.fields = {}
+
+        field_data = [
+            ("earth_weight", "Earth weight (kg)", "70"),
+            ("distance", "Distance (km)", "1000000"),
+            ("speed", "Speed (km/s)", "10"),
+            ("crew", "Crew size", "4"),
+            ("days", "Mission days", "30"),
+            ("area", "Solar area (m2)", "20"),
+            ("efficiency", "Efficiency", "0.22"),
+            ("dust", "Dust factor", "0.75"),
+            ("mass", "Impact mass (kg)", "1000"),
+            ("velocity", "Impact speed (km/s)", "15"),
+            ("quiz_answer", "Quiz answer (1-4)", "1"),
+        ]
+
+        for key, label_text, default in field_data:
+            row = BoxLayout(
+                size_hint_y=None,
+                height=dp(46),
+                spacing=dp(6),
+            )
+
+            row.add_widget(Label(
+                text=label_text,
+                font_size="13sp",
+                size_hint_x=0.48,
+            ))
+
+            field = TextInput(
+                text=default,
+                multiline=False,
+                input_type="number",
+                font_size="16sp",
+            )
+
+            row.add_widget(field)
+            content.add_widget(row)
+            self.fields[key] = field
+
+        self.result = Label(
+            text="Select a calculator to begin.",
+            markup=True,
+            halign="left",
+            valign="top",
+            size_hint_y=None,
+        )
+        self.result.bind(
+            width=lambda widget, width:
+                setattr(widget, "text_size", (width, None)),
+            texture_size=lambda widget, size:
+                setattr(widget, "height", size[1]),
+        )
+        content.add_widget(self.result)
+
+        buttons = [
+            ("MARS GRAVITY", self.calculate_weight),
+            ("TRAVEL TIME", self.calculate_travel),
+            ("OXYGEN", self.calculate_oxygen),
+            ("SOLAR POWER", self.calculate_solar),
+            ("IMPACT PHYSICS", self.calculate_impact),
+            ("KNOWLEDGE TEST", self.knowledge_test),
+        ]
+
+        grid = GridLayout(
+            cols=2,
+            spacing=dp(7),
+            size_hint_y=None,
+        )
+        grid.bind(minimum_height=grid.setter("height"))
+
+        for title, callback in buttons:
+            button = Button(
+                text=title,
+                size_hint_y=None,
+                height=dp(52),
+            )
+            button.bind(on_release=callback)
+            grid.add_widget(button)
+
+        content.add_widget(grid)
+
+        scroll.add_widget(content)
+        panel.add_widget(scroll)
+
+        back = Button(
+            text="BACK TO STARCORE",
+            size_hint_y=None,
+            height=dp(50),
+        )
+        back.bind(on_release=go_back)
+        panel.add_widget(back)
+
+        self.add_widget(panel)
+
+        self.quiz_index = 0
+        self.quiz_score = 0
+        self.quiz_active = False
+
+    def value(self, key):
+        return float(self.fields[key].text.strip())
+
+    def show_result(self, message):
+        self.result.text = message
+
+    def calculate_weight(self, *_):
+        try:
+            result = mars_weight(self.value("earth_weight"))
+            self.show_result(
+                f"[b]MARS GRAVITY RESULT[/b]\n"
+                f"Equivalent scale reading: {result:.2f} kg\n"
+                "Your mass does not change."
+            )
+        except (ValueError, OverflowError) as error:
+            self.show_result(str(error))
+
+    def calculate_travel(self, *_):
+        try:
+            result = mars_travel_time(
+                self.value("distance"),
+                self.value("speed"),
+            )
+            self.show_result(
+                f"[b]TRAVEL ESTIMATE[/b]\n"
+                f"{result:.2f} days\n"
+                "Simplified constant-speed calculation."
+            )
+        except (ValueError, OverflowError) as error:
+            self.show_result(str(error))
+
+    def calculate_oxygen(self, *_):
+        try:
+            result = oxygen_requirement(
+                int(self.value("crew")),
+                self.value("days"),
+            )
+            self.show_result(
+                f"[b]HABITAT OXYGEN ESTIMATE[/b]\n"
+                f"{result:,.0f} litres"
+            )
+        except (ValueError, OverflowError) as error:
+            self.show_result(str(error))
+
+    def calculate_solar(self, *_):
+        try:
+            result = solar_power(
+                self.value("area"),
+                self.value("efficiency"),
+                self.value("dust"),
+            )
+            self.show_result(
+                f"[b]MARS SOLAR POWER[/b]\n"
+                f"Estimated output: {result:,.2f} watts"
+            )
+        except (ValueError, OverflowError) as error:
+            self.show_result(str(error))
+
+    def calculate_impact(self, *_):
+        try:
+            result = impact_energy(
+                self.value("mass"),
+                self.value("velocity"),
+            )
+            self.show_result(
+                f"[b]IMPACT ENERGY[/b]\n"
+                f"{result:.3e} joules\n"
+                "Hypothetical physics simulation."
+            )
+        except (ValueError, OverflowError) as error:
+            self.show_result(str(error))
+
+    def knowledge_test(self, *_):
+        if not self.quiz_active:
+            self.quiz_active = True
+            self.quiz_index = 0
+            self.quiz_score = 0
+            self.show_question()
+            return
+
+        try:
+            answer = int(self.value("quiz_answer"))
+            if answer not in (1, 2, 3, 4):
+                raise ValueError("Enter an answer from 1 to 4.")
+
+            question, choices, correct = QUIZ[self.quiz_index]
+
+            if answer == correct:
+                self.quiz_score += 1
+                feedback = "Correct!"
+            else:
+                feedback = (
+                    f"Incorrect. Answer: "
+                    f"{choices[correct - 1]}"
+                )
+
+            self.quiz_index += 1
+
+            if self.quiz_index >= len(QUIZ):
+                self.quiz_active = False
+                self.show_result(
+                    f"[b]TEST COMPLETE[/b]\n"
+                    f"{feedback}\n"
+                    f"FINAL SCORE: {self.quiz_score}/{len(QUIZ)}"
+                )
+            else:
+                self.show_question(feedback)
+
+        except (ValueError, OverflowError) as error:
+            self.show_result(str(error))
+
+    def show_question(self, feedback=""):
+        question, choices, _ = QUIZ[self.quiz_index]
+
+        options = "\n".join(
+            f"{index}. {choice}"
+            for index, choice in enumerate(choices, 1)
+        )
+
+        self.show_result(
+            f"[b]MARS KNOWLEDGE TEST[/b]\n"
+            f"Question {self.quiz_index + 1}/{len(QUIZ)}\n"
+            f"{feedback}\n\n"
+            f"{question}\n\n{options}\n\n"
+            "Enter your answer above and tap KNOWLEDGE TEST."
+        )
+
+
 class StarcoreAndroid(App):
 
     def build(self):
