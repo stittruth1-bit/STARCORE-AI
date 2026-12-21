@@ -43,6 +43,9 @@ STARCORE GLOBAL WATCH COMMANDS
 def handle_command(command, memory, brain):
     parts = command.split(maxsplit=1)
 
+    elif command == "/mars":
+    mars_research()
+
     if not parts:
         return ""
 
