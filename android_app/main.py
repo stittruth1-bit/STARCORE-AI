@@ -568,7 +568,15 @@ class AssistantScreen(Screen):
 
 from future_developments import make_future_developments_screen, make_space_hub_screen
 from nuclear_fission import make_fission_screen
-
+from modules.mars_lab import (
+    MARS_FACTS,
+    QUIZ,
+    mars_weight,
+    mars_travel_time,
+    oxygen_requirement,
+    solar_power,
+    impact_energy,
+)
 
 class StarcoreAndroid(App):
 
