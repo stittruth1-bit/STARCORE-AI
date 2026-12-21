@@ -1,3 +1,4 @@
+from modules.mars_lab import mars_research
 from modules.terafab import terafab_report
 from modules.solar_ring import solar_ring_report
 from modules.energy_alerts import energy_alerts_overview, test_energy_alert
@@ -41,6 +42,9 @@ STARCORE GLOBAL WATCH COMMANDS
 
 def handle_command(command, memory, brain):
     parts = command.split(maxsplit=1)
+
+    elif command == "/mars":
+    mars_research()
 
     if not parts:
         return ""
