@@ -9,3 +9,5 @@ bin/
 .gradle/
 starcore-build.log
 models/*.gguf
+
+.buildozer/
