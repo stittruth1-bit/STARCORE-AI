@@ -1172,6 +1172,7 @@ class StarcoreAndroid(App):
         grid.bind(minimum_height=grid.setter("height"))
 
         buttons = [
+            ("MARS LAB", "Mars Research Laboratory selected"),
             ("AI ASSISTANT", "AI Assistant selected"),
             ("GLOBAL WATCH", "Global Watch module selected"),
             ("WEATHER", "Weather Intelligence selected"),
