@@ -861,7 +861,7 @@ class MarsLabScreen(Screen):
 
 
 class MarsLabScreen(Screen):
-    "MARS LAB": "mars_lab",
+            "MARS LAB": "mars_lab",
 
     def __init__(self, go_back):
         super().__init__(name="mars_lab")
