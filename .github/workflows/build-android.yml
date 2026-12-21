@@ -37,6 +37,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install "buildozer==1.6.0" "Cython==0.29.36"
           buildozer --version
+                - name: Install stable Android SDK tools
+        run: |
+          SDK="$HOME/.buildozer/android/platform/android-sdk"
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+            --sdk_root="$SDK" \
+            "platform-tools" \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
 
       - name: Build STARCORE APK
         working-directory: android_app
