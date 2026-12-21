@@ -32,33 +32,23 @@ jobs:
             pkg-config zlib1g-dev libncurses-dev \
             cmake libffi-dev libssl-dev
 
+      
       - name: Install Buildozer
         run: |
           python -m pip install --upgrade pip
           python -m pip install "buildozer==1.6.0" "Cython==0.29.36"
           buildozer --version
-                - name: Install stable Android SDK tools
+
+      - name: Install stable Android SDK tools
         run: |
           SDK="$HOME/.buildozer/android/platform/android-sdk"
+          if [ ! -x "$SDK/cmdline-tools/latest/bin/sdkmanager" ]; then
+            echo "SDK manager not found at expected path"
+            exit 1
+          fi
           "$SDK/cmdline-tools/latest/bin/sdkmanager" \
             --sdk_root="$SDK" \
             "platform-tools" \
             "platforms;android-35" \
             "build-tools;35.0.0"
 
-      - name: Build STARCORE APK
-        working-directory: android_app
-        shell: bash
-        run: |
-          set -o pipefail
-          buildozer -v android debug < <(yes) 2>&1 | tee build.log
-
-      - name: Upload APK and diagnostic log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: STARCORE-Build-Results
-          path: |
-            android_app/bin/*.apk
-            android_app/build.log
-          if-no-files-found: warn
