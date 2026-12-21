@@ -23,6 +23,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          
+      - name: Install Android AIDL
+        run: |
+          yes | sdkmanager --licenses
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;35.0.0"
+          echo "$ANDROID_HOME/build-tools/35.0.0" >> $GITHUB_PATH
+          ls -l "$ANDROID_HOME/build-tools/35.0.0/aidl"
+          which aidl
+
 
       - name: Install Android dependencies
         run: |
