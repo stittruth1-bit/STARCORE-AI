@@ -1247,6 +1247,9 @@ class StarcoreAndroid(App):
             source="Station observations via Ogimet (ogimet.com)",
             loading="Loading station observations…",
         ))
+        screens.add_widget(
+    MarsLabScreen(go_back=self.show_dashboard)
+        )
         screens.add_widget(AtlasScreen(go_back=self.show_atlas_menu))
         screens.add_widget(make_fission_screen(go_back=self.show_dashboard))
         screens.add_widget(make_future_developments_screen(go_back=self.show_dashboard))
