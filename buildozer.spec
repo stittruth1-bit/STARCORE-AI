@@ -12,6 +12,7 @@ requirements = python3,kivy,charset-normalizer==2.1.1,certifi
 
 orientation = portrait
 fullscreen = 0
+p4a.branch = develop
 
 
 android.build_tools_version = 35.0.0
