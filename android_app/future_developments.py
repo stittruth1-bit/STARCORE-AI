@@ -7569,6 +7569,7 @@ def make_future_developments_screen(go_back):
         ("Mathematics Academy", "mathematics_academy", _make_maths_academy_screen),
         ("Division & Recall Lab", "division_recall_lab", _make_division_recall_screen),
         ("TeraFab Simulator", "terafab_simulator", _make_terafab_screen),
+        ("iLENS Vision Assistance", "ilens_vision_assistance", _make_ilens_screen),
     ) + tuple(
         lesson for lesson in LESSONS if lesson[1] == "neuralink_simulator")
     content.add_widget(_wrapped_label("Working simulators", "18sp", accent, bold=True))
