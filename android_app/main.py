@@ -579,6 +579,7 @@ from modules.mars_lab import (
 )
 from modules.robotics_lab import RoboticsLabScreen
 from modules.robotics_arm import RoboticsArmScreen
+from modules.mobile_robot import MobileRobotScreen
 
 
 class MarsLabScreen(Screen):
@@ -904,6 +905,7 @@ class StarcoreAndroid(App):
             ("NUCLEAR FISSION", "Nuclear Fission selected"),
             ("ROBOTICS LAB", "Robotics laboratory selected"),
             ("ROBOTIC ARMS", "Robotic Arms simulator selected"),
+            ("MOBILE ROBOT", "Autonomous mobile robot selected"),
             ("POLAR MONITOR", "Polar monitoring selected"),
             ("FUTURE\nDEVELOPMENTS", "Future Developments selected"),
             ("TEST STARCORE", "STARCORE interface is working!"),
@@ -978,6 +980,7 @@ class StarcoreAndroid(App):
         )
         screens.add_widget(RoboticsLabScreen(go_back=self.show_dashboard))
         screens.add_widget(RoboticsArmScreen(go_back=self.show_dashboard))
+        screens.add_widget(MobileRobotScreen(go_back=self.show_dashboard))
         screens.add_widget(AtlasScreen(go_back=self.show_atlas_menu))
         screens.add_widget(make_fission_screen(go_back=self.show_dashboard))
         screens.add_widget(make_future_developments_screen(go_back=self.show_dashboard))
@@ -1005,6 +1008,7 @@ class StarcoreAndroid(App):
             "NUCLEAR FISSION": "nuclear_fission",
             "ROBOTICS LAB": "robotics_lab",
             "ROBOTIC ARMS": "robotics_arm",
+            "MOBILE ROBOT": "mobile_robot",
             "FUTURE\nDEVELOPMENTS": "future_developments",
         }
         if title in screens:
