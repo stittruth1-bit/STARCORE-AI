@@ -7378,6 +7378,15 @@ def make_space_hub_screen(go_back, open_atlas):
         button.bind(on_release=partial(_open_lesson, screen, name, make_screen))
         content.add_widget(button)
 
+    fusion_button = Button(
+        text="Energy & Fusion Research — HL-4 Fusion Laboratory",
+        size_hint_y=None,
+        height=dp(52)
+    )
+    fusion_button.bind(on_release=partial(
+        _open_lesson, screen, "hl4_fusion_lab", _make_hl4_fusion_screen))
+    content.add_widget(fusion_button)
+
     scroll.add_widget(content)
     panel.add_widget(scroll)
     back = Button(text="Back to dashboard", size_hint_y=None, height=dp(48))
