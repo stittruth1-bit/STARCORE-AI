@@ -97,6 +97,118 @@ def _wrapped_label(text, font_size, color, bold=False, markup=False):
     return label
 
 
+
+def _make_ilens_screen(go_back):
+    screen = Screen(name="ilens_vision_assistance")
+    panel = BoxLayout(
+        orientation="vertical", padding=dp(12), spacing=dp(8)
+    )
+
+    heading = Label(
+        text="iLENS VISION ASSISTANCE LAB",
+        bold=True, font_size="20sp",
+        size_hint_y=None, height=dp(48)
+    )
+    panel.add_widget(heading)
+
+    intro = Label(
+        text="An accessibility research prototype. Explore how "
+             "AI could help people identify objects, read text and "
+             "understand their surroundings. Demonstrations use "
+             "sample data, not a live camera.",
+        font_size="15sp", size_hint_y=None, height=dp(90),
+        halign="left", valign="middle"
+    )
+    intro.bind(size=lambda w, v: setattr(w, "text_size", v))
+    panel.add_widget(intro)
+
+    modes = (
+        "Object recognition",
+        "Printed text reading",
+        "Scene description",
+        "Smart contact lens research",
+    )
+    chooser = Spinner(
+        text=modes[0], values=modes,
+        size_hint_y=None, height=dp(48)
+    )
+    panel.add_widget(chooser)
+
+    result = Label(
+        text="Select a demonstration and press RUN.",
+        font_size="18sp", halign="left", valign="top"
+    )
+    result.bind(size=lambda w, v: setattr(w, "text_size", v))
+    panel.add_widget(result)
+
+    demonstrations = {
+        "Object recognition":
+            "SAMPLE RESULT\n\nObject detected: Chair\n"
+            "Confidence: 96%\n\n"
+            "An accessibility assistant could announce nearby "
+            "objects to help a user understand their surroundings.",
+
+        "Printed text reading":
+            "SAMPLE OCR RESULT\n\n"
+            "STARCORE VISION LAB\n"
+            "Knowledge without financial barriers.\n\n"
+            "Optical character recognition (OCR) converts "
+            "images of printed text into digital text that "
+            "can then be read aloud.",
+
+        "Scene description":
+            "SAMPLE SCENE\n\n"
+            "A room containing a table, two chairs and a window.\n\n"
+            "A future vision assistant could describe important "
+            "surroundings and possible obstacles.",
+
+        "Smart contact lens research":
+            "RESEARCH LAB\n\n"
+            "Investigate miniature displays, sensors, power "
+            "delivery, wireless communication and eye safety.\n\n"
+            "Smart contact lenses remain a research area. "
+            "This prototype does not create a working lens "
+            "or provide medical advice.",
+    }
+
+    def run_demo(*_):
+        result.text = demonstrations.get(
+            chooser.text, "Choose a demonstration."
+        )
+
+    run_button = Button(
+        text="RUN DEMONSTRATION",
+        size_hint_y=None, height=dp(48)
+    )
+    run_button.bind(on_release=run_demo)
+    panel.add_widget(run_button)
+
+    panel.add_widget(Label(
+        text="Adjust demonstration text size",
+        size_hint_y=None, height=dp(28)
+    ))
+
+    text_size = Slider(
+        min=14, max=30, value=18,
+        size_hint_y=None, height=dp(38)
+    )
+    text_size.bind(
+        value=lambda widget, value:
+        setattr(result, "font_size", value)
+    )
+    panel.add_widget(text_size)
+
+    back = Button(
+        text="Back to Future Developments",
+        size_hint_y=None, height=dp(48)
+    )
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+
+    screen.add_widget(panel)
+    return screen
+
+
 def _make_cryogenics_screen(go_back):
     screen = Screen(name="atlas9_cryogenics")
     panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
@@ -7298,6 +7410,8 @@ LESSONS = (
     ("ATLAS9 Torpor", "atlas9_torpor", _make_torpor_screen),
     ("Stasis Recovery", "stasis_recovery", _make_recovery_screen),
     ("ATLAS9 Capsule", "atlas9_capsule", _make_capsule_screen),
+
+    ("iLENS Vision Assistance", "ilens_vision_assistance", _make_ilens_screen),
 )
 
 
