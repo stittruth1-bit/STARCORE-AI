@@ -111,6 +111,19 @@ def _make_ilens_screen(go_back):
     )
     panel.add_widget(heading)
 
+    # STARCORE iLENS visual
+    import os
+    from kivy.uix.image import Image
+
+    hero_image = Image(
+        source=os.path.join(os.path.dirname(__file__), "assets", "ilens_main.png"),
+        size_hint_y=None,
+        height=dp(155),
+        allow_stretch=True,
+        keep_ratio=True
+    )
+    panel.add_widget(hero_image)
+
     intro = Label(
         text="An accessibility research prototype. Explore how "
              "AI could help people identify objects, read text and "
