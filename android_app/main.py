@@ -995,6 +995,7 @@ class StarcoreAndroid(App):
             "POLAR MONITOR": "polar_monitor",
             "SPACE HUB": "space_hub",
             "NUCLEAR FISSION": "nuclear_fission",
+            "MARS LAB": "mars_lab",
             "FUTURE\nDEVELOPMENTS": "future_developments",
         }
         if title in screens:
