@@ -54,6 +54,18 @@ jobs:
           python -m pip install --upgrade pip setuptools wheel
           pip install "Cython<3" buildozer
 
+      - name: Make Android SDK visible to Buildozer
+        run: |
+          mkdir -p "$HOME/.buildozer/android/platform/android-sdk"
+          cp -a "$ANDROID_HOME/build-tools" \
+            "$HOME/.buildozer/android/platform/android-sdk/"
+          cp -a "$ANDROID_HOME/platforms" \
+            "$HOME/.buildozer/android/platform/android-sdk/"
+          find "$HOME/.buildozer/android/platform/android-sdk/build-tools" \
+            -name aidl -type f -exec chmod +x {} \;
+          find "$HOME/.buildozer/android/platform/android-sdk" \
+            -name aidl -type f
+
       - name: Build STARCORE APK
         run: |
           buildozer android debug
