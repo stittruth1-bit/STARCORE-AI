@@ -343,6 +343,33 @@ def run_atlas_report(altitude_km, run_number):
     )
 
 
+def fetch_nvidia_lab():
+    return """STARCORE NVIDIA AI LABORATORY
+
+1. CUDA GPU COMPUTING
+NVIDIA's platform for parallel computing and GPU acceleration.
+
+2. NVIDIA JETSON EDGE AI
+Compact computing platforms for robotics and real-world AI applications.
+
+3. ISAAC ROBOTICS
+Tools and technologies for robotics simulation and development.
+
+4. AI SUPERCOMPUTING
+Large-scale computing systems used to train and run advanced AI models.
+
+5. LOCAL AI MODEL ACCELERATION
+How compatible NVIDIA GPUs can accelerate local AI models.
+
+STARCORE EDUCATIONAL MISSION
+Learn the technology using free educational resources.
+
+TECHNICAL STATUS
+This is an educational laboratory. It does not execute CUDA
+or access NVIDIA GPU hardware on this Android device.
+"""
+
+
 class ConditionsScreen(Screen):
 
     def __init__(self, name, heading, fetch_report, failure_message, go_back,
@@ -907,6 +934,7 @@ class StarcoreAndroid(App):
             ("ROBOTIC ARMS", "Robotic Arms simulator selected"),
             ("MOBILE ROBOT", "Autonomous mobile robot selected"),
             ("POLAR MONITOR", "Polar monitoring selected"),
+            ("NVIDIA AI LAB", "NVIDIA AI Laboratory selected"),
             ("FUTURE\nDEVELOPMENTS", "Future Developments selected"),
             ("TEST STARCORE", "STARCORE interface is working!"),
         ]
@@ -978,6 +1006,15 @@ class StarcoreAndroid(App):
         screens.add_widget(
     MarsLabScreen(go_back=self.show_dashboard)
         )
+        screens.add_widget(ConditionsScreen(
+            name="nvidia_lab",
+            heading="NVIDIA AI LABORATORY",
+            fetch_report=fetch_nvidia_lab,
+            failure_message="Could not load the NVIDIA laboratory.",
+            go_back=self.show_dashboard,
+            source="STARCORE educational module · no paid hardware required",
+            loading="Loading NVIDIA AI Laboratory…",
+        ))
         screens.add_widget(RoboticsLabScreen(go_back=self.show_dashboard))
         screens.add_widget(RoboticsArmScreen(go_back=self.show_dashboard))
         screens.add_widget(MobileRobotScreen(go_back=self.show_dashboard))
@@ -1004,6 +1041,7 @@ class StarcoreAndroid(App):
             "WEATHER": "weather",
             "GLOBAL WATCH": "global_watch",
             "POLAR MONITOR": "polar_monitor",
+            "NVIDIA AI LAB": "nvidia_lab",
             "SPACE HUB": "space_hub",
             "NUCLEAR FISSION": "nuclear_fission",
             "ROBOTICS LAB": "robotics_lab",
