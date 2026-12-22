@@ -43,8 +43,8 @@ STARCORE GLOBAL WATCH COMMANDS
 def handle_command(command, memory, brain):
     parts = command.split(maxsplit=1)
 
-    elif command == "/mars":
-    mars_research()
+    if command.strip().lower() == "/mars":
+        return mars_research()
 
     if not parts:
         return ""
@@ -229,6 +229,10 @@ def handle_command(command, memory, brain):
     if name == "/ruthalert":
         from modules.global_watch import create_ruth_alert
         return create_ruth_alert(arg)
+
+    if name in ("/nvidia", "/nvidia_lab"):
+        from modules.nvidia_lab import NvidiaLab
+        return NvidiaLab().run(arg or "overview")
 
     if name == "/image":
         from modules.vision import analyze_image
