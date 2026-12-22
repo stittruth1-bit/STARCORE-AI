@@ -7301,6 +7301,48 @@ LESSONS = (
 )
 
 
+def _make_hl4_fusion_screen(go_back):
+    screen = Screen(name="hl4_fusion_lab")
+    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+
+    panel.add_widget(_wrapped_label("HL-4 Fusion Laboratory", "22sp", accent, bold=True))
+
+    topics = {
+        "Fusion fundamentals": "Fusion joins light atomic nuclei and releases energy. Experimental reactors investigate how to sustain extremely hot plasma. Commercial fusion power still faces major engineering challenges.",
+        "Tokamak magnetic confinement": "A tokamak uses powerful magnetic fields to confine hot plasma in a doughnut-shaped chamber. It combines toroidal and poloidal magnetic fields.",
+        "Superconducting magnets": "Superconducting coils carry large electrical currents with very low resistance at suitable cryogenic temperatures. Engineering challenges include cooling, structural forces and magnet protection.",
+        "Plasma heating": "Plasma heating methods include electrical current, neutral particle beams and radio-frequency waves.",
+        "Huanliu-4 research": "This topic introduces China's Huanliu-4 fusion research. Specific performance figures and milestones must be checked against reliable published sources before being described as demonstrated results.",
+        "Engineering challenges": "Challenges include plasma disruptions, extreme heat loads, neutron damage, tritium handling, remote maintenance and reliable long-duration operation.",
+        "Evidence and research status": "Established physics, experimental measurements, proposed designs and future research targets are different categories. STARCORE will identify which category each claim belongs to and will not present a research target as a demonstrated achievement."
+    }
+
+    topic = Spinner(text="Fusion fundamentals", values=tuple(topics.keys()), size_hint_y=None, height=dp(48))
+    details = _wrapped_label(topics["Fusion fundamentals"], "16sp", body)
+
+    def update_topic(_spinner, selected):
+        details.text = topics[selected]
+
+    topic.bind(text=update_topic)
+    panel.add_widget(topic)
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(orientation="vertical", size_hint_y=None, padding=dp(8))
+    content.bind(minimum_height=content.setter("height"))
+    content.add_widget(details)
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(text="Back to Space Hub", size_hint_y=None, height=dp(48))
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+
+    screen.add_widget(panel)
+    return screen
+
+
 def _open_lesson(menu, name, make_screen, _button):
     manager = menu.manager
 
@@ -7411,6 +7453,13 @@ def make_future_developments_screen(go_back):
                 lambda target: lesson_buttons(target, space_lessons))
     add_section("Engineering and accessibility", len(other_lessons),
                 lambda target: lesson_buttons(target, other_lessons))
+
+    fusion_lessons = (
+        ("HL-4 Fusion Laboratory", "hl4_fusion_lab",
+         _make_hl4_fusion_screen),
+    )
+    add_section("Energy & Fusion Research", len(fusion_lessons),
+                lambda target: lesson_buttons(target, fusion_lessons))
 
     content.add_widget(_wrapped_label("Planned developments", "18sp", accent, bold=True))
     def roadmap_items(target, ideas):
