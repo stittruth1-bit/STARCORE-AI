@@ -77,8 +77,14 @@ jobs:
       - name: Build STARCORE APK
         working-directory: android_app
         run: |
-          set -o pipefail
-          yes | buildozer -v android debug 2>&1 | tee build.log
+          set +e
+          buildozer -v android debug 2>&1 | tee build.log
+          status=${PIPESTATUS[0]}
+          echo ""
+          echo "========== STARCORE ERROR SUMMARY =========="
+          grep -n -i -E 'error|exception|traceback|failed|not found' build.log | tail -n 80 || true
+          echo "========== END ERROR SUMMARY =============="
+          exit "$status"
 
       - name: Upload STARCORE Build Results
         if: always()
