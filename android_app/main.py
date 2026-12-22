@@ -577,6 +577,8 @@ from modules.mars_lab import (
     solar_power,
     impact_energy,
 )
+from modules.robotics_lab import RoboticsLabScreen
+
 
 class MarsLabScreen(Screen):
 
@@ -899,6 +901,7 @@ class StarcoreAndroid(App):
             ("SPACE HUB", "Space Hub selected"),
             ("ATLAS", "ATLAS Aerospace selected"),
             ("NUCLEAR FISSION", "Nuclear Fission selected"),
+            ("ROBOTICS LAB", "Robotics laboratory selected"),
             ("POLAR MONITOR", "Polar monitoring selected"),
             ("FUTURE\nDEVELOPMENTS", "Future Developments selected"),
             ("TEST STARCORE", "STARCORE interface is working!"),
@@ -971,6 +974,7 @@ class StarcoreAndroid(App):
         screens.add_widget(
     MarsLabScreen(go_back=self.show_dashboard)
         )
+        screens.add_widget(RoboticsLabScreen(go_back=self.show_dashboard))
         screens.add_widget(AtlasScreen(go_back=self.show_atlas_menu))
         screens.add_widget(make_fission_screen(go_back=self.show_dashboard))
         screens.add_widget(make_future_developments_screen(go_back=self.show_dashboard))
@@ -989,12 +993,14 @@ class StarcoreAndroid(App):
             self.open_atlas()
             return
         screens = {
+            "MARS LAB": "mars_lab",
             "AI ASSISTANT": "assistant",
             "WEATHER": "weather",
             "GLOBAL WATCH": "global_watch",
             "POLAR MONITOR": "polar_monitor",
             "SPACE HUB": "space_hub",
             "NUCLEAR FISSION": "nuclear_fission",
+            "ROBOTICS LAB": "robotics_lab",
             "FUTURE\nDEVELOPMENTS": "future_developments",
         }
         if title in screens:
