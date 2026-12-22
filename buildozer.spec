@@ -14,8 +14,9 @@ certifi
 orientation = portrait
 fullscreen = 0
 
-android.permissions = INTERNET
 
+android.build_tools_version = 35.0.0
+android.permissions = INTERNET
 android.api = 35
 android.minapi = 24
 android.ndk_api = 24
