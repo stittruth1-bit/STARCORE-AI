@@ -2,6 +2,7 @@
 
 import json
 import ssl
+import certifi
 from datetime import datetime, timezone
 from urllib.request import urlopen
 
@@ -18,7 +19,7 @@ Kp_URL = "https://services.swpc.noaa.gov/json/planetary_k_index_1m.json"
 
 
 def fetch_kp():
-    context = ssl.create_default_context()
+    context = ssl.create_default_context(cafile=certifi.where())
     with urlopen(Kp_URL, timeout=15, context=context) as response:
         data = json.loads(response.read().decode("utf-8"))
 
