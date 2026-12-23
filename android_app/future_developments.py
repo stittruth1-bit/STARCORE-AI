@@ -196,7 +196,7 @@ def _make_ilens_screen(go_back):
                 )
 
                 if resultCode != Activity.RESULT_OK or data is None:
-                    capture_status.text = f"Camera result: code={resultCode}, data_missing={data is None}"
+                    capture_status.text = f"Camera result: code={resultCode}, uri={data.getData()}, extras={data.getExtras()}"
                     return
 
                 try:
