@@ -691,6 +691,20 @@ class AtlasScreen(ConditionsScreen):
             index=panel.children.index(self.scroll) + 3
         )
 
+        interplanetary_button = Button(
+            text="ATLAS 4.0 - INTERPLANETARY MISSIONS",
+            size_hint_y=None,
+            height=dp(52)
+        )
+        interplanetary_button.bind(
+            on_release=self.open_interplanetary
+        )
+        panel.add_widget(
+            interplanetary_button,
+            index=panel.children.index(self.scroll) + 4
+        )
+
+
 
     def on_pre_enter(self, *_):
         if self.run_count == 0:
@@ -758,6 +772,222 @@ class AtlasScreen(ConditionsScreen):
 
         self.run_count += 1
         self.show_result(report, self.action_label)
+
+
+    def open_interplanetary(self, *_):
+        self.manager.current = "atlas_interplanetary"
+
+
+
+
+def run_interplanetary_transfer_report(destination):
+    """Ideal heliocentric Hohmann transfer from Earth's circular orbit."""
+
+    planets = {
+        "mercury": 0.387098,
+        "venus": 0.723332,
+        "mars": 1.523679,
+        "jupiter": 5.2044,
+        "saturn": 9.5826,
+    }
+
+    name = destination.strip().lower()
+
+    if name not in planets:
+        raise ValueError(
+            "Choose Mercury, Venus, Mars, Jupiter or Saturn."
+        )
+
+    au_km = 149597870.7
+    mu_sun = 1.32712440018e11
+    seconds_per_day = 86400.0
+
+    earth_radius = au_km
+    target_radius = planets[name] * au_km
+
+    transfer_axis = (earth_radius + target_radius) / 2.0
+
+    earth_speed = sqrt(mu_sun / earth_radius)
+    target_speed = sqrt(mu_sun / target_radius)
+
+    transfer_departure = sqrt(
+        mu_sun * (2.0 / earth_radius - 1.0 / transfer_axis)
+    )
+
+    transfer_arrival = sqrt(
+        mu_sun * (2.0 / target_radius - 1.0 / transfer_axis)
+    )
+
+    departure_dv = abs(transfer_departure - earth_speed)
+    arrival_dv = abs(target_speed - transfer_arrival)
+
+    transfer_seconds = (tau / 2.0) * sqrt(
+        transfer_axis ** 3 / mu_sun
+    )
+
+    transfer_days = transfer_seconds / seconds_per_day
+    total_dv = departure_dv + arrival_dv
+
+    direction = "outbound" if target_radius > earth_radius else "inbound"
+
+    return (
+        f"INTERPLANETARY HOHMANN TRANSFER\n"
+        f"Destination: {name.title()}\n"
+        f"Transfer direction: {direction}\n\n"
+        f"EARTH ORBIT\n"
+        f"Earth orbital speed: {earth_speed:.3f} km/s\n"
+        f"Transfer departure speed: {transfer_departure:.3f} km/s\n"
+        f"Departure delta-v: {departure_dv:.3f} km/s\n\n"
+        f"DESTINATION ORBIT\n"
+        f"Planet orbital speed: {target_speed:.3f} km/s\n"
+        f"Transfer arrival speed: {transfer_arrival:.3f} km/s\n"
+        f"Arrival delta-v: {arrival_dv:.3f} km/s\n\n"
+        f"MISSION SUMMARY\n"
+        f"Total heliocentric delta-v: {total_dv:.3f} km/s\n"
+        f"Transfer time: {transfer_days:.2f} days\n"
+        f"Transfer time: {transfer_days / 365.25:.3f} years\n"
+        f"Transfer orbit semi-major axis: "
+        f"{transfer_axis / au_km:.4f} AU\n\n"
+        f"SCIENTIFIC LIMITATIONS\n"
+        f"Ideal circular planetary orbits and impulsive burns.\n"
+        f"Delta-v values are relative to solar orbital motion.\n"
+        f"Does not include Earth launch, planetary capture,\n"
+        f"inclination changes, eccentricity or gravity losses.\n"
+        f"Transfer time is not a launch-window prediction."
+    )
+
+
+class AtlasInterplanetaryScreen(Screen):
+
+    def __init__(self, go_back):
+        super().__init__(name="atlas_interplanetary")
+        self.go_back = go_back
+
+        panel = BoxLayout(
+            orientation="vertical",
+            padding=dp(10),
+            spacing=dp(8)
+        )
+
+        heading = Label(
+            text="[b]ATLAS 4.0 - INTERPLANETARY MISSION LAB[/b]",
+            markup=True,
+            size_hint_y=None,
+            height=dp(55)
+        )
+        panel.add_widget(heading)
+
+        scroll = ScrollView()
+
+        content = BoxLayout(
+            orientation="vertical",
+            spacing=dp(8),
+            padding=dp(5),
+            size_hint_y=None
+        )
+        content.bind(minimum_height=content.setter("height"))
+
+        introduction = Label(
+            text=(
+                "SOLAR SYSTEM TRANSFER SIMULATOR\n"
+                "Calculate ideal Hohmann transfers from Earth "
+                "to other planets.\n"
+                "Select a destination or compare several missions."
+            ),
+            size_hint_y=None,
+            height=dp(105),
+            halign="left",
+            valign="middle"
+        )
+        introduction.bind(
+            width=lambda instance, value: setattr(
+                instance, "text_size", (value, None)
+            )
+        )
+        content.add_widget(introduction)
+
+        destinations = ["Mercury", "Venus", "Mars", "Jupiter", "Saturn"]
+
+        grid = GridLayout(
+            cols=2,
+            spacing=dp(7),
+            size_hint_y=None
+        )
+        grid.bind(minimum_height=grid.setter("height"))
+
+        for destination in destinations:
+            button = Button(
+                text=destination.upper(),
+                size_hint_y=None,
+                height=dp(50)
+            )
+            button.bind(
+                on_release=lambda instance, name=destination:
+                self.show_destination(name)
+            )
+            grid.add_widget(button)
+
+        content.add_widget(grid)
+
+        compare = Button(
+            text="COMPARE PLANETARY MISSIONS",
+            size_hint_y=None,
+            height=dp(52)
+        )
+        compare.bind(on_release=self.compare_missions)
+        content.add_widget(compare)
+
+        self.output = TextInput(
+            text="Select a destination to calculate its transfer.",
+            readonly=True,
+            multiline=True,
+            size_hint_y=None,
+            height=dp(330),
+            font_size=dp(14)
+        )
+        content.add_widget(self.output)
+
+        scroll.add_widget(content)
+        panel.add_widget(scroll)
+
+        back = Button(
+            text="BACK TO ATLAS",
+            size_hint_y=None,
+            height=dp(50)
+        )
+        back.bind(on_release=go_back)
+        panel.add_widget(back)
+
+        self.add_widget(panel)
+
+    def show_destination(self, destination):
+        try:
+            self.output.text = run_interplanetary_transfer_report(
+                destination
+            )
+        except (ValueError, OverflowError) as error:
+            self.output.text = str(error)
+
+    def compare_missions(self, *_):
+        results = []
+        for destination in ("Venus", "Mars", "Jupiter", "Saturn"):
+            report = run_interplanetary_transfer_report(destination)
+            lines = report.splitlines()
+            summary = [
+                line for line in lines
+                if "Total heliocentric delta-v:" in line
+                or "Transfer time:" in line
+            ]
+            results.append(
+                destination.upper() + "\n" + "\n".join(summary)
+            )
+
+        self.output.text = (
+            "EARTH DEPARTURE - PLANET COMPARISON\n\n"
+            + "\n\n".join(results)
+            + "\n\nIdealised solar-orbit calculations only."
+        )
+
 
 
 class AssistantScreen(Screen):
@@ -1296,6 +1526,11 @@ class StarcoreAndroid(App):
         screens.add_widget(RoboticsArmScreen(go_back=self.show_dashboard))
         screens.add_widget(MobileRobotScreen(go_back=self.show_dashboard))
         screens.add_widget(AtlasScreen(go_back=self.show_atlas_menu))
+        screens.add_widget(
+            AtlasInterplanetaryScreen(
+                go_back=lambda *_: setattr(self.root, "current", "atlas")
+            )
+        )
         screens.add_widget(make_fission_screen(go_back=self.show_dashboard))
         screens.add_widget(make_future_developments_screen(go_back=self.show_dashboard))
         screens.add_widget(make_space_hub_screen(
