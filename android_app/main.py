@@ -4,7 +4,7 @@ import ssl
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 from http.client import HTTPConnection, HTTPException
-from math import isfinite, sqrt, tau
+from math import exp, isfinite, sqrt, tau
 from threading import Thread
 from urllib.parse import urlencode
 from urllib.request import urlopen
@@ -401,6 +401,74 @@ def run_elliptical_orbit_report(perigee_km, apogee_km):
     )
 
 
+def run_hohmann_transfer_report(start_altitude_km, target_altitude_km, isp_seconds=300.0):
+    """Ideal two-body Hohmann transfer around Earth."""
+    earth_radius_km = 6371.0
+    earth_mu = 398600.0
+    g0 = 9.80665
+
+    values = (start_altitude_km, target_altitude_km, isp_seconds)
+    if not all(isfinite(value) for value in values):
+        raise ValueError("All inputs must be finite numbers.")
+
+    if not (160 <= start_altitude_km <= 100000):
+        raise ValueError("Starting altitude must be 160–100,000 km.")
+
+    if not (160 <= target_altitude_km <= 100000):
+        raise ValueError("Target altitude must be 160–100,000 km.")
+
+    if start_altitude_km == target_altitude_km:
+        raise ValueError("Choose two different orbital altitudes.")
+
+    if not (100 <= isp_seconds <= 1000):
+        raise ValueError("Specific impulse must be 100–1,000 seconds.")
+
+    r1 = earth_radius_km + start_altitude_km
+    r2 = earth_radius_km + target_altitude_km
+    semi_major_axis = (r1 + r2) / 2.0
+
+    initial_speed = sqrt(earth_mu / r1)
+    target_speed = sqrt(earth_mu / r2)
+
+    transfer_departure = sqrt(
+        earth_mu * (2.0 / r1 - 1.0 / semi_major_axis)
+    )
+    transfer_arrival = sqrt(
+        earth_mu * (2.0 / r2 - 1.0 / semi_major_axis)
+    )
+
+    departure_delta_v = abs(transfer_departure - initial_speed)
+    arrival_delta_v = abs(target_speed - transfer_arrival)
+    total_delta_v = departure_delta_v + arrival_delta_v
+
+    transfer_minutes = (
+        3.141592653589793
+        * sqrt(semi_major_axis ** 3 / earth_mu)
+        / 60.0
+    )
+
+    propellant_fraction = 1.0 - exp(
+        -(total_delta_v * 1000.0) / (isp_seconds * g0)
+    )
+
+    return (
+        "[b]ATLAS — HOHMANN TRANSFER REPORT[/b]\n"
+        f"Starting orbit: {start_altitude_km:,.1f} km\n"
+        f"Target orbit: {target_altitude_km:,.1f} km\n\n"
+        "[b]MISSION DELTA-V[/b]\n"
+        f"Departure: {departure_delta_v * 1000.0:.1f} m/s\n"
+        f"Arrival: {arrival_delta_v * 1000.0:.1f} m/s\n"
+        f"Total: {total_delta_v * 1000.0:.1f} m/s\n\n"
+        f"Transfer time: {transfer_minutes:,.2f} minutes\n"
+        f"Engine specific impulse: {isp_seconds:.0f} seconds\n"
+        f"Ideal propellant fraction: {propellant_fraction * 100.0:.2f}%\n\n"
+        "Ideal two-body Hohmann transfer. Atmospheric drag, "
+        "gravity losses, finite engine burns and perturbations "
+        "are ignored. Propellant fraction is an ideal mass fraction, "
+        "not a vehicle-specific fuel estimate."
+    )
+
+
 def fetch_nvidia_lab():
     return """STARCORE NVIDIA AI LABORATORY
 
@@ -565,6 +633,65 @@ class AtlasScreen(ConditionsScreen):
             index=panel.children.index(self.scroll) + 2
         )
 
+        transfer_box = BoxLayout(
+            orientation="vertical",
+            spacing=dp(6),
+            size_hint_y=None,
+            height=dp(164)
+        )
+        transfer_box.add_widget(Label(
+            text="HOHMANN TRANSFER LABORATORY",
+            size_hint_y=None,
+            height=dp(28),
+            font_size="16sp",
+            bold=True
+        ))
+
+        transfer_row = BoxLayout(
+            spacing=dp(6),
+            size_hint_y=None,
+            height=dp(42)
+        )
+        self.transfer_start = TextInput(
+            text="400",
+            hint_text="Start km",
+            multiline=False,
+            input_type="number",
+            font_size="15sp"
+        )
+        self.transfer_target = TextInput(
+            text="35786",
+            hint_text="Target km",
+            multiline=False,
+            input_type="number",
+            font_size="15sp"
+        )
+        self.transfer_isp = TextInput(
+            text="300",
+            hint_text="Isp seconds",
+            multiline=False,
+            input_type="number",
+            font_size="15sp"
+        )
+        transfer_row.add_widget(self.transfer_start)
+        transfer_row.add_widget(self.transfer_target)
+        transfer_row.add_widget(self.transfer_isp)
+        transfer_box.add_widget(transfer_row)
+
+        transfer_button = Button(
+            text="Calculate Hohmann Transfer",
+            size_hint_y=None,
+            height=dp(42)
+        )
+        transfer_button.bind(on_release=self.run_hohmann_transfer)
+        transfer_box.add_widget(transfer_button)
+
+        panel.add_widget(
+            transfer_box,
+            index=panel.children.index(self.scroll) + 3
+        )
+
+
     def on_pre_enter(self, *_):
         if self.run_count == 0:
             self.report.text = "Enter an altitude in kilometres, then tap Run Atlas."
@@ -615,6 +742,23 @@ class AtlasScreen(ConditionsScreen):
         self.run_count += 1
         report = run_elliptical_orbit_report(perigee, apogee)
         self.show_result(report, self.action_label)
+
+    def run_hohmann_transfer(self, *_):
+        try:
+            start = float(self.transfer_start.text.strip().replace(",", "."))
+            target = float(self.transfer_target.text.strip().replace(",", "."))
+            isp = float(self.transfer_isp.text.strip().replace(",", "."))
+            report = run_hohmann_transfer_report(start, target, isp)
+        except (ValueError, OverflowError) as error:
+            self.show_result(
+                f"Check the transfer inputs: {error}",
+                self.action_label
+            )
+            return
+
+        self.run_count += 1
+        self.show_result(report, self.action_label)
+
 
 class AssistantScreen(Screen):
 
