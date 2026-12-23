@@ -1150,6 +1150,250 @@ def _make_terafab_fabrication_screen(go_back):
     return screen
 
 
+
+def _make_solar_ring_lab_screen(go_back):
+    screen = Screen(name="solar_ring_lab")
+    panel = BoxLayout(
+        orientation="vertical",
+        padding=dp(14),
+        spacing=dp(8),
+    )
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+
+    panel.add_widget(_wrapped_label(
+        "STARCORE SOLAR RING 2.0",
+        "22sp", accent, bold=True
+    ))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(
+        orientation="vertical",
+        spacing=dp(8),
+        size_hint_y=None,
+    )
+    content.bind(minimum_height=content.setter("height"))
+
+    content.add_widget(_wrapped_label(
+        "ORBITAL SOLAR POWER ENGINEERING LABORATORY",
+        "17sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "Explore a theoretical network of orbital solar collectors. "
+        "Adjust the engineering parameters and observe estimated "
+        "electrical power at a ground receiver.",
+        "15sp", body
+    ))
+
+    content.add_widget(_wrapped_label(
+        "LIVE MODEL CONTROLS",
+        "18sp", accent, bold=True
+    ))
+
+    controls = []
+
+    def add_control(title, minimum, maximum, step, initial, display):
+        label = _wrapped_label(
+            title + ": " + display(initial),
+            "15sp", body
+        )
+        slider = Slider(
+            min=minimum,
+            max=maximum,
+            step=step,
+            value=initial,
+            size_hint_y=None,
+            height=dp(38),
+        )
+        controls.append((slider, label, title, display))
+        content.add_widget(label)
+        content.add_widget(slider)
+
+    add_control("Collector area per satellite (m²)",
+                1000, 100000, 1000, 20000,
+                lambda v: f"{v:,.0f}")
+    add_control("Number of satellites",
+                1, 100, 1, 10,
+                lambda v: f"{int(round(v))}")
+    add_control("Solar panel efficiency",
+                0.10, 0.40, 0.01, 0.30,
+                lambda v: f"{v * 100:.0f}%")
+    add_control("Transmission efficiency",
+                0.10, 0.90, 0.01, 0.60,
+                lambda v: f"{v * 100:.0f}%")
+    add_control("Ground receiver efficiency",
+                0.50, 0.95, 0.01, 0.85,
+                lambda v: f"{v * 100:.0f}%")
+
+    result_label = _wrapped_label(
+        "Adjust the controls to calculate power.",
+        "16sp", accent, bold=True
+    )
+    content.add_widget(_wrapped_label(
+        "POWER CALCULATION",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(result_label)
+
+    def recalculate(*_):
+        area = controls[0][0].value
+        satellites = round(controls[1][0].value)
+        panel_efficiency = controls[2][0].value
+        transmission_efficiency = controls[3][0].value
+        receiver_efficiency = controls[4][0].value
+
+        irradiance = 1361.0
+        sunlight_power = irradiance * area * satellites
+        electrical_power = sunlight_power * panel_efficiency
+        transmitted_power = electrical_power * transmission_efficiency
+        received_power = transmitted_power * receiver_efficiency
+
+        for slider, label, title, display in controls:
+            label.text = title + ": " + display(slider.value)
+
+        result_label.text = (
+            f"Solar energy incident on collectors: "
+            f"{sunlight_power / 1e6:.3f} MW\n"
+            f"Electrical power generated: "
+            f"{electrical_power / 1e6:.3f} MW\n"
+            f"Power after transmission: "
+            f"{transmitted_power / 1e6:.3f} MW\n"
+            f"Usable receiver output: "
+            f"{received_power / 1e6:.3f} MW\n\n"
+            f"Modelled overall efficiency: "
+            f"{panel_efficiency * transmission_efficiency * receiver_efficiency * 100:.2f}%"
+        )
+
+    for slider, label, title, display in controls:
+        slider.bind(value=recalculate)
+
+    recalculate()
+
+    content.add_widget(_wrapped_label(
+        "ENGINEERING LESSONS",
+        "18sp", accent, bold=True
+    ))
+
+    lessons = [
+        ("1. Orbital collectors",
+         "Large photovoltaic arrays collect sunlight in orbit. "
+         "Collector area and orientation influence available energy."),
+        ("2. Power conversion",
+         "Photovoltaic cells convert part of incident sunlight into "
+         "electricity. Efficiency and operating temperature matter."),
+        ("3. Thermal management",
+         "Equipment generates waste heat. Radiators and thermal "
+         "control systems help maintain safe operating temperatures."),
+        ("4. Wireless transmission",
+         "Microwave or laser systems could transmit energy towards "
+         "receivers. Beam control, safety and conversion losses matter."),
+        ("5. Ground receiving stations",
+         "Rectennas can convert received microwave energy into "
+         "electrical power. Weather and receiver design affect performance."),
+        ("6. Orbital maintenance",
+         "Station keeping, radiation exposure, replacement missions "
+         "and debris avoidance create significant engineering challenges."),
+    ]
+
+    lesson_title = _wrapped_label(
+        lessons[0][0], "17sp", accent, bold=True
+    )
+    lesson_description = _wrapped_label(
+        lessons[0][1], "15sp", body
+    )
+
+    for title, description in lessons:
+        button = Button(
+            text=title,
+            size_hint_y=None,
+            height=dp(46),
+        )
+
+        def select_lesson(instance, selected_title=title,
+                          selected_description=description):
+            lesson_title.text = selected_title
+            lesson_description.text = selected_description
+
+        button.bind(on_release=select_lesson)
+        content.add_widget(button)
+
+    content.add_widget(lesson_title)
+    content.add_widget(lesson_description)
+
+    content.add_widget(_wrapped_label(
+        "KNOWLEDGE CHECK",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "Which component converts received microwave energy "
+        "into electrical power?",
+        "15sp", body
+    ))
+
+    quiz_result = _wrapped_label(
+        "Choose an answer.",
+        "15sp", accent, bold=True
+    )
+
+    def answer_quiz(correct):
+        if correct:
+            quiz_result.text = (
+                "Correct! A rectenna receives microwave energy "
+                "and converts it into electricity."
+            )
+        else:
+            quiz_result.text = (
+                "Not quite. The rectenna is the receiving and "
+                "conversion system."
+            )
+
+    for answer, correct in [
+        ("Rectenna", True),
+        ("Orbital radiator", False),
+        ("Solar tracking camera", False),
+    ]:
+        button = Button(
+            text=answer,
+            size_hint_y=None,
+            height=dp(44),
+        )
+        button.bind(
+            on_release=lambda instance, value=correct: answer_quiz(value)
+        )
+        content.add_widget(button)
+
+    content.add_widget(quiz_result)
+
+    content.add_widget(_wrapped_label(
+        "MODEL LIMITATIONS",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "Reference solar irradiance: approximately 1,361 W/m². "
+        "This simplified model assumes constant illumination and "
+        "does not account for eclipses, pointing, orbital geometry, "
+        "degradation, atmospheric losses or detailed thermal behaviour. "
+        "It is an educational calculation, not a validated spacecraft "
+        "design or operational energy forecast. No real orbital "
+        "solar ring or live spacecraft telemetry is connected.",
+        "14sp", body
+    ))
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(
+        text="Back",
+        size_hint_y=None,
+        height=dp(48),
+    )
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+
+    screen.add_widget(panel)
+    return screen
+
+
 def _make_recovery_screen(go_back):
     screen = Screen(name="stasis_recovery")
     panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
@@ -8034,6 +8278,7 @@ def make_future_developments_screen(go_back):
         ("Mathematics Academy", "mathematics_academy", _make_maths_academy_screen),
         ("Division & Recall Lab", "division_recall_lab", _make_division_recall_screen),
         ("TeraFab Simulator", "terafab_simulator", _make_terafab_screen),
+        ("Solar Ring 2.0 Laboratory", "solar_ring_lab", _make_solar_ring_lab_screen),
         ("TERAFAB Semiconductor Laboratory", "terafab_fabrication_lab", _make_terafab_fabrication_screen),
         ("iLENS Vision Assistance", "ilens_vision_assistance", _make_ilens_screen),
     ) + tuple(
