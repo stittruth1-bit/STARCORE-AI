@@ -328,18 +328,76 @@ def weather_value(value, unit):
 
 
 def run_atlas_report(altitude_km, run_number):
-    # NASA Earth Fact Sheet, with distances in km and time in seconds.
-    orbit_radius_km = 6371.0 + altitude_km
-    speed_km_s = sqrt(398600.0 / orbit_radius_km)
-    period_min = tau * orbit_radius_km / speed_km_s / 60
-    checked_at = datetime.now(timezone.utc).strftime("%d %b %Y · %H:%M:%S UTC")
+    # Simplified two-body Earth orbital mechanics.
+    earth_radius_km = 6371.0
+    earth_mu = 398600.0  # km^3/s^2
+
+    orbit_radius_km = earth_radius_km + altitude_km
+
+    speed_km_s = sqrt(earth_mu / orbit_radius_km)
+    escape_km_s = sqrt(2.0 * earth_mu / orbit_radius_km)
+    period_min = tau * orbit_radius_km / speed_km_s / 60.0
+
+    gravity_ms2 = (
+        earth_mu / (orbit_radius_km ** 2)
+    ) * 1000.0
+
+    checked_at = datetime.now(timezone.utc).strftime(
+        "%d %b %Y · %H:%M:%S UTC"
+    )
+
     return (
-        "[b]Circular Earth orbit[/b]\n"
-        f"Altitude  {altitude_km:,.2f} km\n"
-        f"Orbital speed  {speed_km_s:.3f} km/s\n"
-        f"Time per orbit  {period_min:,.2f} min\n\n"
-        "Ideal circular orbit around a spherical Earth. Air resistance is ignored.\n\n"
+        "[b]ATLAS AEROSPACE — ORBIT REPORT[/b]\n"
+        f"Altitude: {altitude_km:,.2f} km\n"
+        f"Orbital radius: {orbit_radius_km:,.2f} km\n\n"
+        "[b]ORBITAL MECHANICS[/b]\n"
+        f"Circular orbital speed: {speed_km_s:.3f} km/s\n"
+        f"Orbital period: {period_min:,.2f} minutes\n"
+        f"Escape velocity: {escape_km_s:.3f} km/s\n"
+        f"Gravitational acceleration: {gravity_ms2:.4f} m/s²\n\n"
+        "[b]MISSION NOTES[/b]\n"
+        "Ideal circular orbit around a spherical Earth.\n"
+        "Air resistance and orbital perturbations are ignored.\n"
+        "Escape velocity is the ideal local escape speed.\n\n"
         f"Run {run_number} completed · {checked_at}"
+    )
+
+
+
+def run_elliptical_orbit_report(perigee_km, apogee_km):
+    # Ideal two-body elliptical orbit around Earth.
+    earth_radius_km = 6371.0
+    earth_mu = 398600.0
+
+    rp = earth_radius_km + perigee_km
+    ra = earth_radius_km + apogee_km
+    semi_major_axis = (rp + ra) / 2.0
+
+    speed_perigee = sqrt(
+        earth_mu * (2.0 / rp - 1.0 / semi_major_axis)
+    )
+    speed_apogee = sqrt(
+        earth_mu * (2.0 / ra - 1.0 / semi_major_axis)
+    )
+
+    period_minutes = (
+        tau * sqrt(semi_major_axis ** 3 / earth_mu) / 60.0
+    )
+
+    eccentricity = (ra - rp) / (ra + rp)
+
+    return (
+        "[b]ATLAS — ELLIPTICAL ORBIT REPORT[/b]\n"
+        f"Perigee altitude: {perigee_km:,.1f} km\n"
+        f"Apogee altitude: {apogee_km:,.1f} km\n"
+        f"Semi-major axis: {semi_major_axis:,.1f} km\n"
+        f"Orbital eccentricity: {eccentricity:.5f}\n\n"
+        "[b]ORBITAL VELOCITIES[/b]\n"
+        f"Perigee speed: {speed_perigee:.3f} km/s\n"
+        f"Apogee speed: {speed_apogee:.3f} km/s\n"
+        f"Orbital period: {period_minutes:,.2f} minutes\n\n"
+        "Ideal two-body model. Atmospheric drag and orbital "
+        "perturbations are ignored."
     )
 
 
@@ -462,6 +520,50 @@ class AtlasScreen(ConditionsScreen):
         controls.add_widget(self.altitude)
         panel = self.scroll.parent
         panel.add_widget(controls, index=panel.children.index(self.scroll) + 1)
+        orbit_box = BoxLayout(
+            orientation="vertical", spacing=dp(6),
+            size_hint_y=None, height=dp(184)
+        )
+
+        orbit_box.add_widget(Label(
+            text="ELLIPTICAL ORBIT LABORATORY",
+            size_hint_y=None, height=dp(30),
+            font_size="16sp", bold=True
+        ))
+
+        orbit_row = BoxLayout(spacing=dp(6), size_hint_y=None, height=dp(42))
+        self.perigee_input = TextInput(
+            text="400", hint_text="Perigee km",
+            multiline=False, input_type="number", font_size="16sp"
+        )
+        self.apogee_input = TextInput(
+            text="2000", hint_text="Apogee km",
+            multiline=False, input_type="number", font_size="16sp"
+        )
+        orbit_row.add_widget(self.perigee_input)
+        orbit_row.add_widget(self.apogee_input)
+        orbit_box.add_widget(orbit_row)
+
+        preset_row = BoxLayout(spacing=dp(6), size_hint_y=None, height=dp(42))
+        iss_button = Button(text="ISS · 400 km")
+        iss_button.bind(on_release=lambda *_: self.set_orbit_preset(400))
+        geo_button = Button(text="GEO · 35,786 km")
+        geo_button.bind(on_release=lambda *_: self.set_orbit_preset(35786))
+        preset_row.add_widget(iss_button)
+        preset_row.add_widget(geo_button)
+        orbit_box.add_widget(preset_row)
+
+        elliptical_button = Button(
+            text="Run Elliptical Orbit",
+            size_hint_y=None, height=dp(42)
+        )
+        elliptical_button.bind(on_release=self.run_elliptical_orbit)
+        orbit_box.add_widget(elliptical_button)
+
+        panel.add_widget(
+            orbit_box,
+            index=panel.children.index(self.scroll) + 2
+        )
 
     def on_pre_enter(self, *_):
         if self.run_count == 0:
@@ -482,6 +584,37 @@ class AtlasScreen(ConditionsScreen):
         self.run_count += 1
         self.show_result(run_atlas_report(altitude_km, self.run_count), self.action_label)
 
+
+
+    def set_orbit_preset(self, altitude_km):
+        self.altitude.text = str(altitude_km)
+        self.refresh()
+
+    def run_elliptical_orbit(self, *_):
+        try:
+            perigee = float(self.perigee_input.text.strip().replace(",", "."))
+            apogee = float(self.apogee_input.text.strip().replace(",", "."))
+        except ValueError:
+            self.show_result(
+                "Enter valid numerical perigee and apogee altitudes.",
+                self.action_label
+            )
+            return
+
+        if not (
+            isfinite(perigee) and isfinite(apogee)
+            and 160 <= perigee < apogee <= 100000
+        ):
+            self.show_result(
+                "Perigee must be at least 160 km. "
+                "Apogee must be higher than perigee and no more than 100,000 km.",
+                self.action_label
+            )
+            return
+
+        self.run_count += 1
+        report = run_elliptical_orbit_report(perigee, apogee)
+        self.show_result(report, self.action_label)
 
 class AssistantScreen(Screen):
 
