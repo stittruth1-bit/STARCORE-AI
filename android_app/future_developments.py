@@ -135,6 +135,59 @@ def _make_ilens_screen(go_back):
     intro.bind(size=lambda w, v: setattr(w, "text_size", v))
     panel.add_widget(intro)
 
+    # Real Android camera capture using Plyer
+    from kivy.app import App
+    from kivy.clock import Clock
+    from kivy.uix.popup import Popup
+    from plyer import camera
+
+    capture_status = Label(
+        text="Camera ready. Your photo stays in STARCORE's app storage.",
+        size_hint_y=None, height=dp(42),
+        halign="center", valign="middle"
+    )
+    capture_button = Button(
+        text="OPEN CAMERA & CAPTURE PHOTO",
+        size_hint_y=None, height=dp(52)
+    )
+
+    def show_captured_photo(filepath):
+        if not os.path.isfile(filepath):
+            capture_status.text = "No photo was saved. Please try again."
+            return
+        photo = Image(
+            source=filepath,
+            allow_stretch=True,
+            keep_ratio=True
+        )
+        Popup(
+            title="iLENS CAMERA CAPTURE",
+            content=photo,
+            size_hint=(0.92, 0.78)
+        ).open()
+        capture_status.text = "Photo captured successfully. No AI analysis yet."
+
+    def camera_callback(filepath):
+        def finish_capture(_dt):
+            show_captured_photo(filepath)
+        Clock.schedule_once(finish_capture, 0)
+
+    def open_camera(*_):
+        app = App.get_running_app()
+        photo_path = os.path.join(app.user_data_dir, "ilens_capture.jpg")
+        capture_status.text = "Opening your phone's camera..."
+        try:
+            camera.take_picture(
+                filename=photo_path,
+                on_complete=camera_callback
+            )
+        except Exception as error:
+            capture_status.text = "Camera could not open: " + str(error)
+
+    capture_button.bind(on_release=open_camera)
+    panel.add_widget(capture_button)
+    panel.add_widget(capture_status)
+
     modes = (
         "Object recognition",
         "Printed text reading",
