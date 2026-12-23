@@ -968,6 +968,188 @@ def _make_terafab_screen(go_back):
     return screen
 
 
+
+def _make_terafab_fabrication_screen(go_back):
+    screen = Screen(name="terafab_fabrication_lab")
+    panel = BoxLayout(
+        orientation="vertical",
+        padding=dp(16),
+        spacing=dp(8),
+    )
+    accent = (0, 0.875, 1, 1)
+    body = (0.89, 0.92, 0.96, 1)
+
+    panel.add_widget(_wrapped_label(
+        "TERAFAB Semiconductor Laboratory",
+        "22sp", accent, bold=True
+    ))
+
+    scroll = ScrollView(do_scroll_x=False)
+    content = BoxLayout(
+        orientation="vertical",
+        spacing=dp(9),
+        size_hint_y=None,
+    )
+    content.bind(minimum_height=content.setter("height"))
+
+    content.add_widget(_wrapped_label(
+        "Explore the main stages of modern semiconductor manufacturing. "
+        "Select each stage to learn how silicon becomes a working processor.",
+        "16sp", body,
+    ))
+
+    stages = [
+        (
+            "1. Silicon purification and wafer preparation",
+            "Silicon is refined to electronic-grade purity. A single-crystal "
+            "ingot can be grown, sliced into thin wafers, ground and polished. "
+            "The finished wafer provides the foundation for integrated circuits."
+        ),
+        (
+            "2. Oxidation and thin-film deposition",
+            "Very thin material layers are formed on the wafer. Thermal "
+            "oxidation can grow silicon dioxide. Deposition methods such as "
+            "CVD, PVD and ALD add insulating, conducting or semiconductor films."
+        ),
+        (
+            "3. Photolithography",
+            "A light-sensitive photoresist is applied to the wafer. A patterned "
+            "reticle is aligned and exposed using a lithography system. The "
+            "resist is developed to reveal a microscopic pattern."
+        ),
+        (
+            "4. Etching",
+            "Selected material is removed to transfer the pattern into "
+            "underlying layers. Processes include wet chemical etching and "
+            "dry plasma etching. Selectivity and dimensional accuracy matter."
+        ),
+        (
+            "5. Doping and ion implantation",
+            "Controlled impurities alter the electrical properties of silicon. "
+            "Ion implantation or diffusion can form regions with different "
+            "electrical behaviour. Annealing helps repair damage and activate "
+            "the dopants."
+        ),
+        (
+            "6. Transistors and interconnects",
+            "Repeated fabrication steps create transistor structures and "
+            "electrical connections. Modern chips may use FinFET or gate-all-"
+            "around transistor designs, with many layers of metal wiring."
+        ),
+        (
+            "7. Testing and advanced packaging",
+            "Wafers are electrically tested before individual dies are cut. "
+            "Working dies are packaged and connected to external circuits. "
+            "Final testing checks performance, power use and reliability."
+        ),
+    ]
+
+    stage_title = _wrapped_label(
+        stages[0][0], "18sp", accent, bold=True
+    )
+    stage_description = _wrapped_label(
+        stages[0][1], "16sp", body
+    )
+
+    content.add_widget(_wrapped_label(
+        "FABRICATION STAGES",
+        "18sp", accent, bold=True
+    ))
+
+    def make_stage_callback(title, description):
+        def select_stage(*_):
+            stage_title.text = title
+            stage_description.text = description
+        return select_stage
+
+    for title, description in stages:
+        stage_button = Button(
+            text=title,
+            size_hint_y=None,
+            height=dp(48),
+        )
+        stage_button.bind(
+            on_release=make_stage_callback(title, description)
+        )
+        content.add_widget(stage_button)
+
+    content.add_widget(stage_title)
+    content.add_widget(stage_description)
+
+    content.add_widget(_wrapped_label(
+        "IMPORTANT: REAL FABRICATION",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "These stages are a simplified learning sequence. Real chip "
+        "manufacturing repeats deposition, lithography, etching, cleaning "
+        "and other processes many times. The exact sequence depends on "
+        "the chip design and fabrication technology.",
+        "15sp", body,
+    ))
+
+    content.add_widget(_wrapped_label(
+        "KNOWLEDGE CHECK",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "Which process transfers a circuit pattern onto photoresist?",
+        "16sp", body,
+    ))
+
+    quiz_result = _wrapped_label(
+        "Choose an answer below.",
+        "16sp", accent, bold=True
+    )
+
+    def answer_quiz(correct):
+        if correct:
+            quiz_result.text = (
+                "Correct! Photolithography uses patterned exposure "
+                "and resist development."
+            )
+        else:
+            quiz_result.text = (
+                "Not quite. Etching removes material. Photolithography "
+                "creates the patterned resist used to guide later steps."
+            )
+
+    correct_button = Button(
+        text="Photolithography",
+        size_hint_y=None,
+        height=dp(46),
+    )
+    correct_button.bind(
+        on_release=lambda *_: answer_quiz(True)
+    )
+    content.add_widget(correct_button)
+
+    wrong_button = Button(
+        text="Etching",
+        size_hint_y=None,
+        height=dp(46),
+    )
+    wrong_button.bind(
+        on_release=lambda *_: answer_quiz(False)
+    )
+    content.add_widget(wrong_button)
+    content.add_widget(quiz_result)
+
+    scroll.add_widget(content)
+    panel.add_widget(scroll)
+
+    back = Button(
+        text="Back",
+        size_hint_y=None,
+        height=dp(48),
+    )
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+
+    screen.add_widget(panel)
+    return screen
+
+
 def _make_recovery_screen(go_back):
     screen = Screen(name="stasis_recovery")
     panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(8))
@@ -7852,6 +8034,7 @@ def make_future_developments_screen(go_back):
         ("Mathematics Academy", "mathematics_academy", _make_maths_academy_screen),
         ("Division & Recall Lab", "division_recall_lab", _make_division_recall_screen),
         ("TeraFab Simulator", "terafab_simulator", _make_terafab_screen),
+        ("TERAFAB Semiconductor Laboratory", "terafab_fabrication_lab", _make_terafab_fabrication_screen),
         ("iLENS Vision Assistance", "ilens_vision_assistance", _make_ilens_screen),
     ) + tuple(
         lesson for lesson in LESSONS if lesson[1] == "neuralink_simulator")
