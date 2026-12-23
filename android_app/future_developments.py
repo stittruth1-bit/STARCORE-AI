@@ -7656,6 +7656,26 @@ def _make_aurora_intelligence_screen(go_back):
     report_label.bind(texture_size=lambda obj, value: setattr(obj, "height", value[1] + dp(24)))
     panel.add_widget(report_label)
 
+    def open_selkirk_map(_button):
+        try:
+            from jnius import autoclass
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            Intent = autoclass("android.content.Intent")
+            Uri = autoclass("android.net.Uri")
+            url = "https://www.google.com/maps/search/?api=1&query=Selkirk%2C+Scottish+Borders%2C+Scotland"
+            intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            PythonActivity.mActivity.startActivity(intent)
+        except Exception as error:
+            status.text = "Could not open map: " + str(error)
+
+    map_button = Button(
+        text="Find Selkirk on map",
+        size_hint_y=None,
+        height=dp(48),
+    )
+    map_button.bind(on_release=open_selkirk_map)
+    panel.add_widget(map_button)
+
     refresh = Button(
         text="Refresh Aurora Intelligence",
         size_hint_y=None,
@@ -7676,18 +7696,18 @@ def _make_aurora_intelligence_screen(go_back):
         assessment = report["assessment"]
 
         report_label.text = (
-            f"Solar wind speed: {data['speed_km_s']:.1f} km/s\\n"
-            f"Solar wind density: {data['density_cm3']:.1f} cm-3\\n"
-            f"Magnetic Bz: {data['bz_nt']:.1f} nT\\n"
-            f"Planetary Kp index: {data['kp_index']:.1f}\\n"
-            f"Geomagnetic activity: {assessment['kp_activity']}\\n\\n"
-            f"Activity: {assessment['level']}\\n"
-            f"Indicator score: {assessment['score']}\\n\\n"
-            f"Plasma time: {data['plasma_timestamp']}\\n"
-            f"Magnetic time: {data['magnetic_timestamp']}\\n"
-            f"Kp time: {data['kp_timestamp']}\\n\\n"
-            f"{assessment['note']}\\n"
-            "Kp is a planetary measurement, not a local reading.\\n"
+            f"Solar wind speed: {data['speed_km_s']:.1f} km/s\n"
+            f"Solar wind density: {data['density_cm3']:.1f} cm-3\n"
+            f"Magnetic Bz: {data['bz_nt']:.1f} nT\n"
+            f"Planetary Kp index: {data['kp_index']:.1f}\n"
+            f"Geomagnetic activity: {assessment['kp_activity']}\n\n"
+            f"Activity: {assessment['level']}\n"
+            f"Indicator score: {assessment['score']}\n\n"
+            f"Plasma time: {data['plasma_timestamp']}\n"
+            f"Magnetic time: {data['magnetic_timestamp']}\n"
+            f"Kp time: {data['kp_timestamp']}\n\n"
+            f"{assessment['note']}\n"
+            "Kp is a planetary measurement, not a local reading.\n"
             f"Source: {report['source']}"
         )
         status.text = "[b]NOAA observations received[/b]"
