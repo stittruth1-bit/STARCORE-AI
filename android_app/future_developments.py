@@ -7618,34 +7618,42 @@ def _make_aurora_intelligence_screen(go_back):
     screen = Screen(name="aurora_intelligence")
     panel = BoxLayout(
         orientation="vertical",
-        padding=dp(14),
+        padding=(dp(14), dp(36), dp(14), dp(14)),
         spacing=dp(10),
+        size_hint_y=None,
     )
+    panel.bind(minimum_height=panel.setter("height"))
+
+    scroll = ScrollView(do_scroll_x=False)
+    scroll.add_widget(panel)
 
     title = Label(
         text="[b]SKYGUARD 2.0 — AURORA INTELLIGENCE[/b]",
         markup=True,
         font_size="20sp",
         size_hint_y=None,
-        height=dp(55),
     )
+    title.bind(width=lambda obj, value: setattr(obj, "text_size", (value, None)))
+    title.bind(texture_size=lambda obj, value: setattr(obj, "height", value[1] + dp(20)))
     panel.add_widget(title)
 
     status = Label(
         text="Ready to retrieve NOAA solar-wind observations.",
         markup=True,
         size_hint_y=None,
-        height=dp(55),
     )
+    status.bind(width=lambda obj, value: setattr(obj, "text_size", (value, None)))
+    status.bind(texture_size=lambda obj, value: setattr(obj, "height", value[1] + dp(20)))
     panel.add_widget(status)
 
     report_label = Label(
         text="Solar wind, density and magnetic Bz readings will appear here.",
         size_hint_y=None,
-        height=dp(210),
         halign="left",
         valign="top",
     )
+    report_label.bind(width=lambda obj, value: setattr(obj, "text_size", (value, None)))
+    report_label.bind(texture_size=lambda obj, value: setattr(obj, "height", value[1] + dp(24)))
     panel.add_widget(report_label)
 
     refresh = Button(
@@ -7705,7 +7713,7 @@ def _make_aurora_intelligence_screen(go_back):
         Thread(target=worker, daemon=True).start()
 
     refresh.bind(on_release=update)
-    screen.add_widget(panel)
+    screen.add_widget(scroll)
     return screen
 
 
