@@ -1,6 +1,8 @@
 """Offline roadmap and interactive lessons for the STARCORE Android app."""
 
 from functools import partial
+from threading import Thread
+from kivy.clock import Clock
 from math import asinh, exp, hypot, sqrt
 
 from kivy.metrics import dp
@@ -14,6 +16,7 @@ from kivy.uix.slider import Slider
 from kivy.uix.spinner import Spinner
 from kivy.utils import escape_markup
 from skyguard import make_skyguard_screen
+from aurora_intelligence import get_aurora_report
 
 
 ROADMAP = (
@@ -7611,6 +7614,101 @@ def _open_lesson(menu, name, make_screen, _button):
     manager.current = name
 
 
+def _make_aurora_intelligence_screen(go_back):
+    screen = Screen(name="aurora_intelligence")
+    panel = BoxLayout(
+        orientation="vertical",
+        padding=dp(14),
+        spacing=dp(10),
+    )
+
+    title = Label(
+        text="[b]SKYGUARD 2.0 — AURORA INTELLIGENCE[/b]",
+        markup=True,
+        font_size="20sp",
+        size_hint_y=None,
+        height=dp(55),
+    )
+    panel.add_widget(title)
+
+    status = Label(
+        text="Ready to retrieve NOAA solar-wind observations.",
+        markup=True,
+        size_hint_y=None,
+        height=dp(55),
+    )
+    panel.add_widget(status)
+
+    report_label = Label(
+        text="Solar wind, density and magnetic Bz readings will appear here.",
+        size_hint_y=None,
+        height=dp(210),
+        halign="left",
+        valign="top",
+    )
+    panel.add_widget(report_label)
+
+    refresh = Button(
+        text="Refresh Aurora Intelligence",
+        size_hint_y=None,
+        height=dp(48),
+    )
+    panel.add_widget(refresh)
+
+    back = Button(
+        text="Back to Space Hub",
+        size_hint_y=None,
+        height=dp(48),
+    )
+    back.bind(on_release=go_back)
+    panel.add_widget(back)
+
+    def show_result(report):
+        data = report["observations"]
+        assessment = report["assessment"]
+
+        report_label.text = (
+            f"Solar wind speed: {data['speed_km_s']:.1f} km/s\n"
+            f"Solar wind density: {data['density_cm3']:.1f} cm-3\n"
+            f"Magnetic Bz: {data['bz_nt']:.1f} nT\n\n"
+            f"Activity: {assessment['level']}\n"
+            f"Indicator score: {assessment['score']}\n\n"
+            f"Plasma time: {data['plasma_timestamp']}\n"
+            f"Magnetic time: {data['magnetic_timestamp']}\n\n"
+            f"{assessment['note']}\n"
+            f"Source: {report['source']}"
+        )
+        status.text = "[b]NOAA observations received[/b]"
+        refresh.disabled = False
+
+    def show_error(error):
+        status.text = "[b]NOAA data unavailable[/b]"
+        report_label.text = escape_markup(str(error))
+        refresh.disabled = False
+
+    def update(_button):
+        refresh.disabled = True
+        status.text = "Connecting to NOAA..."
+
+        def worker():
+            try:
+                report = get_aurora_report()
+                Clock.schedule_once(
+                    lambda dt, report=report: show_result(report), 0
+                )
+            except Exception as error:
+                message = str(error)
+                Clock.schedule_once(
+                    lambda dt, message=message: show_error(message), 0
+                )
+
+        Thread(target=worker, daemon=True).start()
+
+    refresh.bind(on_release=update)
+    screen.add_widget(panel)
+    return screen
+
+
 def make_space_hub_screen(go_back, open_atlas):
     screen = Screen(name="space_hub")
     panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
@@ -7642,6 +7740,17 @@ def make_space_hub_screen(go_back, open_atlas):
     fusion_button.bind(on_release=partial(
         _open_lesson, screen, "hl4_fusion_lab", _make_hl4_fusion_screen))
     content.add_widget(fusion_button)
+
+    aurora_button = Button(
+        text="SKYGUARD 2.0 — Aurora Intelligence",
+        size_hint_y=None,
+        height=dp(52),
+    )
+    aurora_button.bind(on_release=partial(
+        _open_lesson, screen, "aurora_intelligence",
+        _make_aurora_intelligence_screen
+    ))
+    content.add_widget(aurora_button)
 
     scroll.add_widget(content)
     panel.add_widget(scroll)
