@@ -142,9 +142,14 @@ def _make_ilens_screen(go_back):
     from plyer import camera
 
     capture_status = Label(
-        text="Camera ready. Your photo stays in STARCORE's app storage.",
-        size_hint_y=None, height=dp(42),
-        halign="center", valign="middle"
+        text="Camera ready.",
+        size_hint_y=None,
+        height=dp(42),
+        halign="center",
+        valign="middle"
+    )
+    capture_status.bind(
+        size=lambda w, v: setattr(w, "text_size", v)
     )
     capture_button = Button(
         text="OPEN CAMERA & CAPTURE PHOTO",
