@@ -7676,14 +7676,18 @@ def _make_aurora_intelligence_screen(go_back):
         assessment = report["assessment"]
 
         report_label.text = (
-            f"Solar wind speed: {data['speed_km_s']:.1f} km/s\n"
-            f"Solar wind density: {data['density_cm3']:.1f} cm-3\n"
-            f"Magnetic Bz: {data['bz_nt']:.1f} nT\n\n"
-            f"Activity: {assessment['level']}\n"
-            f"Indicator score: {assessment['score']}\n\n"
-            f"Plasma time: {data['plasma_timestamp']}\n"
-            f"Magnetic time: {data['magnetic_timestamp']}\n\n"
-            f"{assessment['note']}\n"
+            f"Solar wind speed: {data['speed_km_s']:.1f} km/s\\n"
+            f"Solar wind density: {data['density_cm3']:.1f} cm-3\\n"
+            f"Magnetic Bz: {data['bz_nt']:.1f} nT\\n"
+            f"Planetary Kp index: {data['kp_index']:.1f}\\n"
+            f"Geomagnetic activity: {assessment['kp_activity']}\\n\\n"
+            f"Activity: {assessment['level']}\\n"
+            f"Indicator score: {assessment['score']}\\n\\n"
+            f"Plasma time: {data['plasma_timestamp']}\\n"
+            f"Magnetic time: {data['magnetic_timestamp']}\\n"
+            f"Kp time: {data['kp_timestamp']}\\n\\n"
+            f"{assessment['note']}\\n"
+            "Kp is a planetary measurement, not a local reading.\\n"
             f"Source: {report['source']}"
         )
         status.text = "[b]NOAA observations received[/b]"
