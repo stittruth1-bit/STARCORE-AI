@@ -135,11 +135,10 @@ def _make_ilens_screen(go_back):
     intro.bind(size=lambda w, v: setattr(w, "text_size", v))
     panel.add_widget(intro)
 
-    # Real Android camera capture using Plyer
+    # Native Android camera capture without a file:// URI
     from kivy.app import App
     from kivy.clock import Clock
     from kivy.uix.popup import Popup
-    from plyer import camera
 
     capture_status = Label(
         text="Camera ready.",
@@ -158,7 +157,7 @@ def _make_ilens_screen(go_back):
 
     def show_captured_photo(filepath):
         if not os.path.isfile(filepath):
-            capture_status.text = "No photo was saved. Please try again."
+            capture_status.text = "No photo was saved."
             return
         photo = Image(
             source=filepath,
@@ -170,22 +169,77 @@ def _make_ilens_screen(go_back):
             content=photo,
             size_hint=(0.92, 0.78)
         ).open()
-        capture_status.text = "Photo captured successfully. No AI analysis yet."
-
-    def camera_callback(filepath):
-        def finish_capture(_dt):
-            show_captured_photo(filepath)
-        Clock.schedule_once(finish_capture, 0)
+        capture_status.text = "Photo captured. No AI analysis yet."
 
     def open_camera(*_):
-        app = App.get_running_app()
-        photo_path = os.path.join(app.user_data_dir, "ilens_capture.jpg")
-        capture_status.text = "Opening your phone's camera..."
         try:
-            camera.take_picture(
-                filename=photo_path,
-                on_complete=camera_callback
+            from jnius import autoclass
+            import android.activity
+
+            Intent = autoclass("android.content.Intent")
+            MediaStore = autoclass("android.provider.MediaStore")
+            PythonActivity = autoclass("org.kivy.android.PythonActivity")
+            Activity = autoclass("android.app.Activity")
+            Bitmap = autoclass("android.graphics.Bitmap")
+            FileOutputStream = autoclass("java.io.FileOutputStream")
+
+            app = App.get_running_app()
+            photo_path = os.path.join(app.user_data_dir, "ilens_capture.jpg")
+            request_code = 0x1E15
+
+            def on_camera_result(requestCode, resultCode, data):
+                if requestCode != request_code:
+                    return
+
+                android.activity.unbind(
+                    on_activity_result=on_camera_result
+                )
+
+                if resultCode != Activity.RESULT_OK or data is None:
+                    capture_status.text = "Camera cancelled or no photo returned."
+                    return
+
+                try:
+                    extras = data.getExtras()
+                    bitmap = extras.get("data") if extras is not None else None
+
+                    if bitmap is None:
+                        capture_status.text = "Camera returned no preview image."
+                        return
+
+                    stream = FileOutputStream(photo_path)
+                    try:
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 90, stream)
+                        stream.flush()
+                    finally:
+                        stream.close()
+
+                    Clock.schedule_once(
+                        lambda dt: show_captured_photo(photo_path), 0
+                    )
+                except Exception as error:
+                    capture_status.text = "Could not save photo: " + str(error)
+
+            intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+
+            if intent.resolveActivity(
+                PythonActivity.mActivity.getPackageManager()
+            ) is None:
+                capture_status.text = "No camera app is available."
+                return
+
+            android.activity.unbind(
+                on_activity_result=on_camera_result
             )
+            android.activity.bind(
+                on_activity_result=on_camera_result
+            )
+
+            capture_status.text = "Opening your phone's camera..."
+            PythonActivity.mActivity.startActivityForResult(
+                intent, request_code
+            )
+
         except Exception as error:
             capture_status.text = "Camera could not open: " + str(error)
 
