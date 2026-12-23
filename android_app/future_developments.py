@@ -13,6 +13,7 @@ from kivy.uix.scrollview import ScrollView
 from kivy.uix.slider import Slider
 from kivy.uix.spinner import Spinner
 from kivy.utils import escape_markup
+from skyguard import make_skyguard_screen
 
 
 ROADMAP = (
@@ -7523,6 +7524,8 @@ def _make_mars_base_screen(go_back):
 
 
 LESSONS = (
+    ("SKYGUARD — Space Weather Monitor", "skyguard_monitor", make_skyguard_screen),
+
     ("Mars Base Lab", "mars_base_lab", _make_mars_base_screen),
     ("Neutron Star & Pulsar Lab", "neutron_star_pulsar_lab", _make_pulsar_screen),
     ("Gravitational Wave Lab", "gravitational_wave_observatory", _make_gw_observatory_screen),
