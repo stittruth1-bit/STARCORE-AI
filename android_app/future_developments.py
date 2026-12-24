@@ -17,7 +17,7 @@ from kivy.uix.spinner import Spinner
 from kivy.utils import escape_markup
 from skyguard import make_skyguard_screen
 from aurora_intelligence import get_aurora_report
-
+from decay_clock_lab import make_decay_clock_screen
 
 ROADMAP = (
     ("Android and offline AI", (
