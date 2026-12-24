@@ -8670,11 +8670,14 @@ def make_future_developments_screen(go_back):
     add_section("Engineering and accessibility", len(other_lessons),
                 lambda target: lesson_buttons(target, other_lessons))
 
-    fusion_lessons = (
+    
+    )
+
+        fusion_lessons = (
         ("HL-4 Fusion Laboratory", "hl4_fusion_lab",
          _make_hl4_fusion_screen),
     )
-    
+
     decay_lessons = (
         (
             "The Decay Clock — Time, Entropy and Finite Systems",
@@ -8689,16 +8692,19 @@ def make_future_developments_screen(go_back):
         lambda target: lesson_buttons(target, decay_lessons),
     )
 
-    )
-    add_section(
-        "Time, Physics & Decay",
-        len(decay_lessons),
-        lambda target: lesson_buttons(target, decay_lessons),
-    )
-
     for heading, ideas in ROADMAP:
-    add_section(heading, len(ideas),
-                    lambda target, entries=ideas: roadmap_items(target, entries))
+        add_section(
+            heading,
+            len(ideas),
+            lambda target, entries=ideas: roadmap_items(target, entries),
+        )
+    decay_lessons = (
+        (
+            "The Decay Clock — Time, Entropy and Finite Systems",
+            "decay_clock_lab",
+            make_decay_clock_screen,
+        ),
+    )   
 
     scroll.add_widget(content)
     panel.add_widget(scroll)
