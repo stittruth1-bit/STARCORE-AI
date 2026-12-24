@@ -34,6 +34,7 @@ STARCORE GLOBAL WATCH COMMANDS
 /image PATH
 /transcribe PATH
 /speak TEXT
+/nvidia
 /quit
 /ring_of_fire
 /aircraft
