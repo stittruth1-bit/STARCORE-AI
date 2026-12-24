@@ -7988,45 +7988,268 @@ LESSONS = (
 
 def _make_hl4_fusion_screen(go_back):
     screen = Screen(name="hl4_fusion_lab")
-    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
+    panel = BoxLayout(
+        orientation="vertical",
+        padding=dp(12),
+        spacing=dp(8),
+    )
+
     accent = (0, 0.875, 1, 1)
     body = (0.89, 0.92, 0.96, 1)
 
-    panel.add_widget(_wrapped_label("HL-4 Fusion Laboratory", "22sp", accent, bold=True))
-
-    topics = {
-        "Fusion fundamentals": "Fusion joins light atomic nuclei and releases energy. Experimental reactors investigate how to sustain extremely hot plasma. Commercial fusion power still faces major engineering challenges.",
-        "Tokamak magnetic confinement": "A tokamak uses powerful magnetic fields to confine hot plasma in a doughnut-shaped chamber. It combines toroidal and poloidal magnetic fields.",
-        "Superconducting magnets": "Superconducting coils carry large electrical currents with very low resistance at suitable cryogenic temperatures. Engineering challenges include cooling, structural forces and magnet protection.",
-        "Plasma heating": "Plasma heating methods include electrical current, neutral particle beams and radio-frequency waves.",
-        "Huanliu-4 research": "This topic introduces China's Huanliu-4 fusion research. Specific performance figures and milestones must be checked against reliable published sources before being described as demonstrated results.",
-        "Engineering challenges": "Challenges include plasma disruptions, extreme heat loads, neutron damage, tritium handling, remote maintenance and reliable long-duration operation.",
-        "Evidence and research status": "Established physics, experimental measurements, proposed designs and future research targets are different categories. STARCORE will identify which category each claim belongs to and will not present a research target as a demonstrated achievement."
-    }
-
-    topic = Spinner(text="Fusion fundamentals", values=tuple(topics.keys()), size_hint_y=None, height=dp(48))
-    details = _wrapped_label(topics["Fusion fundamentals"], "16sp", body)
-
-    def update_topic(_spinner, selected):
-        details.text = topics[selected]
-
-    topic.bind(text=update_topic)
-    panel.add_widget(topic)
+    panel.add_widget(_wrapped_label(
+        "HL-4 FUSION LABORATORY 2.0",
+        "22sp", accent, bold=True
+    ))
 
     scroll = ScrollView(do_scroll_x=False)
-    content = BoxLayout(orientation="vertical", size_hint_y=None, padding=dp(8))
+    content = BoxLayout(
+        orientation="vertical",
+        size_hint_y=None,
+        padding=dp(8),
+        spacing=dp(9),
+    )
     content.bind(minimum_height=content.setter("height"))
-    content.add_widget(details)
+
+    content.add_widget(_wrapped_label(
+        "1. TOKAMAK MAGNETIC CONFINEMENT",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "A tokamak confines extremely hot plasma using magnetic fields. "
+        "The toroidal field follows the long direction around the chamber. "
+        "The poloidal field loops around its smaller cross-section. "
+        "Together they create helical magnetic field lines.",
+        "15sp", body
+    ))
+
+    content.add_widget(_wrapped_label(
+        "2. PLASMA TEMPERATURE EXPLORER",
+        "18sp", accent, bold=True
+    ))
+
+    temperature_value = Label(
+        text="Illustrative plasma temperature: 100 million K",
+        size_hint_y=None,
+        height=dp(38),
+        color=body,
+    )
+    content.add_widget(temperature_value)
+
+    temperature_slider = Slider(
+        min=10, max=200, value=100,
+        size_hint_y=None, height=dp(42),
+    )
+    content.add_widget(temperature_slider)
+
+    temperature_explanation = _wrapped_label(
+        "Temperature is one factor influencing fusion reaction rates. "
+        "A hot plasma still needs suitable density and confinement time.",
+        "14sp", body
+    )
+    content.add_widget(temperature_explanation)
+
+    def update_temperature(_slider, value):
+        temperature_value.text = (
+            f"Illustrative plasma temperature: {value:.1f} million K"
+        )
+        if value < 50:
+            temperature_explanation.text = (
+                "Lower illustrative temperature setting. Fusion reaction "
+                "rates depend strongly on temperature, as well as density "
+                "and confinement time."
+            )
+        elif value < 150:
+            temperature_explanation.text = (
+                "Intermediate illustrative temperature setting. "
+                "Real plasma performance also depends on density, "
+                "fuel mixture, energy losses and confinement."
+            )
+        else:
+            temperature_explanation.text = (
+                "High illustrative temperature setting. Higher "
+                "temperature alone does not guarantee a successful "
+                "or energy-producing fusion experiment."
+            )
+
+    temperature_slider.bind(value=update_temperature)
+
+    content.add_widget(_wrapped_label(
+        "3. MAGNETIC FIELD EXPLORER",
+        "18sp", accent, bold=True
+    ))
+
+    magnetic_value = Label(
+        text="Illustrative magnetic field: 10 tesla",
+        size_hint_y=None,
+        height=dp(38),
+        color=body,
+    )
+    content.add_widget(magnetic_value)
+
+    magnetic_slider = Slider(
+        min=1, max=25, value=10,
+        size_hint_y=None, height=dp(42),
+    )
+    content.add_widget(magnetic_slider)
+
+    magnetic_explanation = _wrapped_label(
+        "Superconducting magnets can carry very large currents with "
+        "low electrical resistance when maintained at suitable "
+        "cryogenic temperatures.",
+        "14sp", body
+    )
+    content.add_widget(magnetic_explanation)
+
+    def update_magnetic(_slider, value):
+        magnetic_value.text = (
+            f"Illustrative magnetic field: {value:.1f} tesla"
+        )
+        magnetic_explanation.text = (
+            f"The selected educational field setting is {value:.1f} T. "
+            "Stronger fields can influence plasma confinement, but "
+            "real magnet systems must also withstand enormous forces, "
+            "manage heat and remain protected against faults. "
+            "This slider is not an HL-4 measurement."
+        )
+
+    magnetic_slider.bind(value=update_magnetic)
+
+    content.add_widget(_wrapped_label(
+        "4. FUSION ENERGY — E = mc²",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "Explore the mass-energy equivalence equation. Entering a mass "
+        "does not mean that a reactor can convert all that mass into "
+        "usable electricity. This is an ideal theoretical energy "
+        "equivalence calculation.",
+        "14sp", body
+    ))
+
+    mass_value = Label(
+        text="Mass equivalent: 0.10 milligrams",
+        size_hint_y=None,
+        height=dp(38),
+        color=body,
+    )
+    content.add_widget(mass_value)
+
+    mass_slider = Slider(
+        min=0.01, max=1.0, value=0.10,
+        size_hint_y=None, height=dp(42),
+    )
+    content.add_widget(mass_slider)
+
+    energy_result = _wrapped_label(
+        "Energy equivalent: calculating...",
+        "16sp", accent, bold=True
+    )
+    content.add_widget(energy_result)
+
+    def update_energy(_slider, value):
+        mass_value.text = f"Mass equivalent: {value:.2f} milligrams"
+        mass_kg = value / 1000000.0
+        energy_joules = mass_kg * 299792458.0 ** 2
+        energy_result.text = (
+            f"Ideal mass-energy equivalent: "
+            f"{energy_joules:,.4g} joules"
+        )
+
+    mass_slider.bind(value=update_energy)
+    update_energy(mass_slider, mass_slider.value)
+
+    content.add_widget(_wrapped_label(
+        "5. ENGINEERING CHALLENGES",
+        "18sp", accent, bold=True
+    ))
+    challenges = {
+        "Plasma disruptions": (
+            "Sudden plasma instabilities can terminate a discharge "
+            "and place large loads on reactor components."
+        ),
+        "Extreme heat loads": (
+            "Divertors and plasma-facing components must handle "
+            "intense heat and particle flux."
+        ),
+        "Neutron damage": (
+            "High-energy neutrons can damage and activate materials."
+        ),
+        "Superconducting magnets": (
+            "Magnets require cryogenic cooling, structural support "
+            "and protection against loss of superconductivity."
+        ),
+        "Tritium and fuel handling": (
+            "A future deuterium-tritium fuel cycle requires careful "
+            "fuel handling, breeding and containment systems."
+        ),
+        "Remote maintenance": (
+            "Components inside a highly activated reactor may require "
+            "specialised robotic maintenance."
+        ),
+    }
+
+    challenge_spinner = Spinner(
+        text="Plasma disruptions",
+        values=tuple(challenges.keys()),
+        size_hint_y=None,
+        height=dp(48),
+    )
+    challenge_details = _wrapped_label(
+        challenges["Plasma disruptions"], "14sp", body
+    )
+
+    def update_challenge(_spinner, selected):
+        challenge_details.text = challenges[selected]
+
+    challenge_spinner.bind(text=update_challenge)
+    content.add_widget(challenge_spinner)
+    content.add_widget(challenge_details)
+
+    content.add_widget(_wrapped_label(
+        "6. HUANLIU-4 RESEARCH STATUS",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "This laboratory introduces China's Huanliu-4 fusion research. "
+        "Specific performance figures and milestones must be checked "
+        "against reliable published sources before being described "
+        "as demonstrated results.",
+        "14sp", body
+    ))
+    content.add_widget(_wrapped_label(
+        "Scientific evidence policy: established physics, measured "
+        "experimental results, proposed designs and future targets "
+        "must be identified separately. The educational sliders above "
+        "are illustrative and must not be mistaken for measured "
+        "Huanliu-4 operating parameters.",
+        "14sp", body
+    ))
+
+    content.add_widget(_wrapped_label(
+        "STARCORE SCIENCE LABORATORY",
+        "17sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "Knowledge without financial barriers. "
+        "Never sacrifice honesty, accessibility or educational "
+        "value for commercial gain.",
+        "14sp", body
+    ))
+
     scroll.add_widget(content)
     panel.add_widget(scroll)
 
-    back = Button(text="Back to Space Hub", size_hint_y=None, height=dp(48))
+    back = Button(
+        text="Back to Space Hub",
+        size_hint_y=None,
+        height=dp(48),
+    )
     back.bind(on_release=go_back)
     panel.add_widget(back)
 
     screen.add_widget(panel)
     return screen
-
 
 def _open_lesson(menu, name, make_screen, _button):
     manager = menu.manager
