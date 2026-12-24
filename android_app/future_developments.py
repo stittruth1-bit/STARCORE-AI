@@ -238,8 +238,11 @@ def _make_ilens_screen(go_back):
             )
 
             capture_status.text = "Opening your phone's camera..."
+            chooser_intent = Intent.createChooser(
+                intent, "Choose camera"
+            )
             PythonActivity.mActivity.startActivityForResult(
-                intent, request_code
+                chooser_intent, request_code
             )
 
         except Exception as error:
