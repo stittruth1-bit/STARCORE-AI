@@ -230,22 +230,6 @@ def _make_ilens_screen(go_back):
 
             intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
 
-            try:
-                resolved = intent.resolveActivity(
-                    PythonActivity.mActivity.getPackageManager()
-                )
-                capture_status.text = (
-                    "Camera app found: " + str(resolved)
-                    if resolved is not None
-                    else "Android cannot resolve the camera app."
-                )
-            except Exception as error:
-                capture_status.text = "Camera check failed: " + str(error)
-                return
-
-            if resolved is None:
-                return
-
             android.activity.unbind(
                 on_activity_result=on_camera_result
             )
