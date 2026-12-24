@@ -8582,9 +8582,9 @@ def make_space_hub_screen(go_back, open_atlas):
     size_hint_y=None,
     height=dp(52),
 )
-decay_button.bind(on_release=partial(
+    decay_button.bind(on_release=partial(
     _open_lesson, screen, "decay_clock_lab", make_decay_clock_screen))
-content.add_widget(decay_button)
+    content.add_widget(decay_button)
 
     scroll.add_widget(content)
     panel.add_widget(scroll)
