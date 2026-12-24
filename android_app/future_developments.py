@@ -634,70 +634,177 @@ def _make_neuralink_screen(go_back):
     screen = Screen(name="neuralink_simulator")
     accent = (0, 0.875, 1, 1)
     body = (0.89, 0.92, 0.96, 1)
-    panel = BoxLayout(orientation="vertical", padding=dp(16), spacing=dp(10))
-    panel.add_widget(_wrapped_label("Neuralink Simulator", "22sp", accent, bold=True))
+
+    panel = BoxLayout(
+        orientation="vertical",
+        padding=dp(12),
+        spacing=dp(8),
+    )
+    panel.add_widget(_wrapped_label(
+        "NEURALINK & BCI LABORATORY 2.0",
+        "22sp", accent, bold=True
+    ))
 
     scroll = ScrollView(do_scroll_x=False)
-    content = BoxLayout(orientation="vertical", spacing=dp(10), size_hint_y=None)
+    content = BoxLayout(
+        orientation="vertical",
+        spacing=dp(9),
+        padding=dp(8),
+        size_hint_y=None,
+    )
     content.bind(minimum_height=content.setter("height"))
+
     content.add_widget(_wrapped_label(
-        "A brain–computer interface (BCI) can translate patterns of brain activity "
-        "into commands. Neuralink’s experimental PRIME study investigates computer "
-        "control for people with paralysis. This offline lesson uses made-up signals.",
-        "16sp", body,
+        "HOW BRAIN-COMPUTER INTERFACES WORK",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "A brain-computer interface (BCI) measures or records brain "
+        "activity, processes patterns in the signals and translates "
+        "them into commands for an external device. This offline "
+        "laboratory uses invented signals. It does not connect to "
+        "a person or record brain activity.",
+        "15sp", body
+    ))
+
+    topics = {
+        "EEG: external brain signals": (
+            "Electroencephalography (EEG) measures electrical activity "
+            "using sensors placed on the scalp. It is non-invasive, "
+            "but signals can be weak and affected by movement and "
+            "environmental noise."
+        ),
+        "Implanted BCI systems": (
+            "Some research systems use implanted electrodes to record "
+            "neural activity. They can access signals closer to neurons "
+            "than scalp EEG, but require surgery and careful long-term "
+            "medical and engineering oversight."
+        ),
+        "Neural signal decoding": (
+            "Software analyses recorded signals and looks for patterns "
+            "associated with an intended action. Algorithms must manage "
+            "noise, uncertainty, calibration and changing signal quality."
+        ),
+        "Neuralink PRIME study": (
+            "Neuralink's PRIME study is an investigational clinical "
+            "programme studying an implanted brain-computer interface. "
+            "Research aims, trial status and demonstrated outcomes "
+            "must be distinguished. This simulator does not reproduce "
+            "the Neuralink device or its clinical performance."
+        ),
+        "Accessibility applications": (
+            "BCI research explores ways to help people with paralysis "
+            "interact with computers and assistive technologies. "
+            "Potential applications must not be confused with guaranteed "
+            "individual outcomes."
+        ),
+        "Privacy, consent and safety": (
+            "Brain recordings are sensitive information. People must "
+            "have meaningful control over collection, access, storage "
+            "and sharing. Implantable systems also require clinical "
+            "oversight, risk management and informed consent."
+        ),
+    }
+
+    content.add_widget(_wrapped_label(
+        "1. EXPLORE THE TECHNOLOGY",
+        "18sp", accent, bold=True
+    ))
+    topic_spinner = Spinner(
+        text="EEG: external brain signals",
+        values=tuple(topics.keys()),
+        size_hint_y=None,
+        height=dp(48),
+    )
+    topic_details = _wrapped_label(
+        topics["EEG: external brain signals"],
+        "15sp", body
+    )
+
+    def update_topic(_spinner, selected):
+        topic_details.text = topics[selected]
+
+    topic_spinner.bind(text=update_topic)
+    content.add_widget(topic_spinner)
+    content.add_widget(topic_details)
+
+    content.add_widget(_wrapped_label(
+        "2. EXPERIMENTAL SIGNAL DECODER",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "The simulated intended direction begins with 75 points. "
+        "Noise creates an opposing signal. Change the noise and "
+        "minimum lead to see how a simple decoder behaves.",
+        "15sp", body
     ))
 
     cursor = _wrapped_label("", "20sp", accent, bold=True)
-    status = _wrapped_label("", "16sp", body)
-    moves = BoxLayout(spacing=dp(8), size_hint_y=None, height=dp(48))
-    for widget in (cursor, status, moves):
-        content.add_widget(widget)
+    status = _wrapped_label(
+        "Adjust the controls, then try moving the cursor.",
+        "15sp", body
+    )
+    moves = BoxLayout(
+        spacing=dp(8),
+        size_hint_y=None,
+        height=dp(48),
+    )
 
-    noise_label = _wrapped_label("", "16sp", body)
-    noise = Slider(min=0, max=100, value=20, step=5, size_hint_y=None, height=dp(44))
-    lead_label = _wrapped_label("", "16sp", body)
-    lead = Slider(min=5, max=75, value=30, step=5, size_hint_y=None, height=dp(44))
-    for widget in (noise_label, noise, lead_label, lead):
-        content.add_widget(widget)
+    noise_label = _wrapped_label("", "15sp", body)
+    noise = Slider(
+        min=0, max=100, value=20, step=5,
+        size_hint_y=None, height=dp(44),
+    )
+    lead_label = _wrapped_label("", "15sp", body)
+    lead = Slider(
+        min=5, max=75, value=30, step=5,
+        size_hint_y=None, height=dp(44),
+    )
 
-    content.add_widget(_wrapped_label(
-        "Your chosen direction scores 75 points. Noise gives the opposite direction "
-        "points. The simulator moves only when one direction leads by enough points. "
-        "Try setting noise to 100, then compare a minimum lead of 20 with 30.",
-        "16sp", body,
-    ))
-    content.add_widget(_wrapped_label(
-        "A stricter rule can prevent unwanted movement but can also block intended "
-        "movement. A person using a real BCI needs control over what brain recordings "
-        "are collected and who can access them. This lesson collects no recordings.",
-        "16sp", body,
-    ))
+    for widget in (
+        cursor, status, moves,
+        noise_label, noise, lead_label, lead,
+    ):
+        content.add_widget(widget)
 
     position = 2
 
     def show_cursor():
-        track = "   ".join("●" if cell == position else "○" for cell in range(5))
+        track = "   ".join(
+            "●" if cell == position else "○"
+            for cell in range(5)
+        )
         cursor.text = f"Cursor {position + 1} of 5\n{track}"
 
     def update_settings(*_):
-        noise_label.text = f"Noise: {noise.value:.0f} points"
-        lead_label.text = f"Minimum lead to move: {lead.value:.0f} points"
+        noise_label.text = f"Signal noise: {noise.value:.0f} points"
+        lead_label.text = (
+            f"Minimum lead required: {lead.value:.0f} points"
+        )
 
     def move(direction, _button):
         nonlocal position
         margin = 75 - noise.value
+
         if abs(margin) < lead.value:
-            status.text = f"Cursor held. The lead was only {abs(margin):.0f} points."
+            status.text = (
+                f"Cursor held. Signal lead: {abs(margin):.0f} points. "
+                "The decoder requires a stronger lead."
+            )
             return
 
         decoded = direction if margin > 0 else -direction
         next_position = max(0, min(4, position + decoded))
+
         if next_position == position:
             status.text = "The cursor reached the edge."
         elif decoded == direction:
-            status.text = "The cursor moved in the intended direction."
+            status.text = "The intended direction was decoded."
         else:
-            status.text = "Noise won. The cursor moved in the opposite direction."
+            status.text = (
+                "Noise won. The cursor moved in the opposite direction."
+            )
+
         position = next_position
         show_cursor()
 
@@ -706,20 +813,71 @@ def _make_neuralink_screen(go_back):
         button.bind(on_release=partial(move, direction))
         moves.add_widget(button)
 
-    status.text = "Tap Try left or Try right to send a simulated signal."
     noise.bind(value=update_settings)
     lead.bind(value=update_settings)
     show_cursor()
     update_settings()
 
+    content.add_widget(_wrapped_label(
+        "3. UNDERSTANDING THE RESULTS",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "A stricter threshold can reduce unwanted movements but may "
+        "also reject intended commands. Real BCI systems are more "
+        "complex and require careful testing, calibration and "
+        "individualised assessment. These points are invented "
+        "teaching values, not measured neural signals.",
+        "15sp", body
+    ))
+
+    content.add_widget(_wrapped_label(
+        "4. ETHICS AND HUMAN CONTROL",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "People must retain control over their participation and "
+        "their neural data. Important questions include informed "
+        "consent, privacy, cybersecurity, device reliability, "
+        "accessibility and the right to withdraw.",
+        "15sp", body
+    ))
+
+    content.add_widget(_wrapped_label(
+        "5. MEDICAL AND SCIENTIFIC BOUNDARIES",
+        "18sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "This is an educational simulation, not a medical device, "
+        "diagnostic tool or treatment. It does not connect to Neuralink, "
+        "EEG equipment or implanted devices. Clinical claims must be "
+        "supported by published evidence and trial information.",
+        "15sp", body
+    ))
+
+    content.add_widget(_wrapped_label(
+        "STARCORE SCIENCE LABORATORY",
+        "17sp", accent, bold=True
+    ))
+    content.add_widget(_wrapped_label(
+        "Knowledge without financial barriers. Never sacrifice "
+        "honesty, accessibility or educational value for commercial gain.",
+        "14sp", body
+    ))
+
     scroll.add_widget(content)
     panel.add_widget(scroll)
-    back = Button(text="Back", size_hint_y=None, height=dp(48))
+
+    back = Button(
+        text="Back",
+        size_hint_y=None,
+        height=dp(48),
+    )
     back.bind(on_release=go_back)
     panel.add_widget(back)
+
     screen.add_widget(panel)
     return screen
-
 
 def _make_stargate_screen(go_back):
     screen = Screen(name="mini_stargate")
