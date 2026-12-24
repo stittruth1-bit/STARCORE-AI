@@ -1115,6 +1115,7 @@ from modules.robotics_lab import RoboticsLabScreen
 from modules.robotics_arm import RoboticsArmScreen
 from modules.mobile_robot import MobileRobotScreen
 from modules.time_dilation_lab import TimeDilationLab
+from modules.new_horizons_lab import NewHorizonsLabScreen
 
 
 class MarsLabScreen(Screen):
@@ -1444,6 +1445,7 @@ class StarcoreAndroid(App):
             ("POLAR MONITOR", "Polar monitoring selected"),
             ("NVIDIA AI LAB", "NVIDIA AI Laboratory selected"),
             ("TIME DILATION", "Time Dilation Laboratory selected"),
+        ("NEW HORIZONS", "New Horizons Mission Laboratory selected"),
             ("FUTURE\nDEVELOPMENTS", "Future Developments selected"),
             ("TEST STARCORE", "STARCORE interface is working!"),
         ]
@@ -1528,6 +1530,7 @@ class StarcoreAndroid(App):
         screens.add_widget(RoboticsArmScreen(go_back=self.show_dashboard))
         screens.add_widget(MobileRobotScreen(go_back=self.show_dashboard))
         screens.add_widget(TimeDilationLab(go_back=self.show_dashboard))
+        screens.add_widget(NewHorizonsLabScreen(go_back=self.show_dashboard))
         screens.add_widget(AtlasScreen(go_back=self.show_atlas_menu))
         screens.add_widget(
             AtlasInterplanetaryScreen(
@@ -1558,6 +1561,7 @@ class StarcoreAndroid(App):
             "POLAR MONITOR": "polar_monitor",
             "NVIDIA AI LAB": "nvidia_lab",
             "TIME DILATION": "time_dilation",
+            "NEW HORIZONS": "new_horizons_lab",
             "SPACE HUB": "space_hub",
             "NUCLEAR FISSION": "nuclear_fission",
             "ROBOTICS LAB": "robotics_lab",
