@@ -8572,10 +8572,11 @@ def make_space_hub_screen(go_back, open_atlas):
         size_hint_y=None,
         height=dp(52),
     )
+    
     aurora_button.bind(on_release=partial(
         _open_lesson, screen, "aurora_intelligence",
         _make_aurora_intelligence_screen
-    
+    ))
     content.add_widget(aurora_button)
 
     decay_button = Button(
@@ -8584,16 +8585,13 @@ def make_space_hub_screen(go_back, open_atlas):
         height=dp(52),
     )
     decay_button.bind(on_release=partial(
-        _open_lesson, screen, "decay_clock_lab", make_decay_clock_screen
+        _open_lesson, screen, "decay_clock_lab",
+        make_decay_clock_screen
     ))
     content.add_widget(decay_button)
 
-)
-    decay_button.bind(on_release=partial(
-    _open_lesson, screen, "decay_clock_lab", make_decay_clock_screen))
-    content.add_widget(decay_button)
-
     scroll.add_widget(content)
+
     panel.add_widget(scroll)
     back = Button(text="Back to dashboard", size_hint_y=None, height=dp(48))
     back.bind(on_release=go_back)
