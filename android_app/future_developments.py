@@ -8575,12 +8575,19 @@ def make_space_hub_screen(go_back, open_atlas):
     aurora_button.bind(on_release=partial(
         _open_lesson, screen, "aurora_intelligence",
         _make_aurora_intelligence_screen
-    ))
+    
     content.add_widget(aurora_button)
+
     decay_button = Button(
-    text="The Decay Clock — Time, Entropy and Finite Systems",
-    size_hint_y=None,
-    height=dp(52),
+        text="The Decay Clock — Time, Entropy and Finite Systems",
+        size_hint_y=None,
+        height=dp(52),
+    )
+    decay_button.bind(on_release=partial(
+        _open_lesson, screen, "decay_clock_lab", make_decay_clock_screen
+    ))
+    content.add_widget(decay_button)
+
 )
     decay_button.bind(on_release=partial(
     _open_lesson, screen, "decay_clock_lab", make_decay_clock_screen))
@@ -8669,13 +8676,23 @@ def make_future_developments_screen(go_back):
         ("HL-4 Fusion Laboratory", "hl4_fusion_lab",
          _make_hl4_fusion_screen),
     )
-    add_section("Energy & Fusion Research", len(fusion_lessons),
-                lambda target: lesson_buttons(target, fusion_lessons))
+    
     decay_lessons = (
-    ("The Decay Clock — Time, Entropy and Finite Systems",
-     "decay_clock_lab", make_decay_clock_screen),
-)
-add_section("Time, Physics & Decay", len(decay_lessons),
+        (
+            "The Decay Clock — Time, Entropy and Finite Systems",
+            "decay_clock_lab",
+            make_decay_clock_screen,
+        ),
+    )
+
+    add_section(
+        "Time, Physics & Decay",
+        len(decay_lessons),
+        lambda target: lesson_buttons(target, decay_lessons),
+    )
+
+    )
+    add_section("Time, Physics & Decay", len(decay_lessons),
             lambda target: lesson_buttons(target, decay_lessons))
 
     content.add_widget(_wrapped_label("Planned developments", "18sp", accent, bold=True))
