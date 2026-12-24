@@ -8671,6 +8671,12 @@ def make_future_developments_screen(go_back):
     )
     add_section("Energy & Fusion Research", len(fusion_lessons),
                 lambda target: lesson_buttons(target, fusion_lessons))
+    decay_lessons = (
+    ("The Decay Clock — Time, Entropy and Finite Systems",
+     "decay_clock_lab", make_decay_clock_screen),
+)
+add_section("Time, Physics & Decay", len(decay_lessons),
+            lambda target: lesson_buttons(target, decay_lessons))
 
     content.add_widget(_wrapped_label("Planned developments", "18sp", accent, bold=True))
     def roadmap_items(target, ideas):
