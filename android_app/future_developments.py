@@ -8705,6 +8705,11 @@ def make_future_developments_screen(go_back):
         lambda target: lesson_buttons(target, decay_lessons),
     )
 
+    def roadmap_items(target, ideas):
+        for title, description in ideas:
+            item = f"[b]{escape_markup(title)}[/b]\n{escape_markup(description)}"
+            target.add_widget(_wrapped_label(item, "16sp", body, markup=True))
+
     for heading, ideas in ROADMAP:
         add_section(
             heading,
