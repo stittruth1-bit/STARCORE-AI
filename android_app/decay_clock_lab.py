@@ -37,11 +37,18 @@ def make_decay_clock_screen(go_back):
             height=height,
             font_size=font_size,
             halign="left",
-            valign="middle"
+            valign="top"
         )
-        label.bind(size=lambda obj, size: setattr(
-            obj, "text_size", (size[0] - dp(12), None)
-        ))
+
+        label.bind(
+            size=lambda obj, size: setattr(
+                obj, "text_size", (size[0] - dp(12), None)
+            ),
+            texture_size=lambda obj, size: setattr(
+                obj, "height", max(height, size[1] + dp(16))
+            )
+        )
+
         content.add_widget(label)
         return label
 
