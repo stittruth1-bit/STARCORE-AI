@@ -17,7 +17,11 @@ from kivy.uix.spinner import Spinner
 from kivy.utils import escape_markup
 from skyguard import make_skyguard_screen
 from aurora_intelligence import get_aurora_report
-from decay_clock_lab import make_decay_clock_screen
+def make_decay_clock_screen(go_back):
+    """Load the Decay Clock only when its laboratory is opened."""
+    from decay_clock_lab import make_decay_clock_screen as build_screen
+    return build_screen(go_back)
+
 
 ROADMAP = (
     ("Android and offline AI", (
