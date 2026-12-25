@@ -8622,11 +8622,11 @@ def make_future_developments_screen(go_back):
         button = Button(text=f"+ {title} ({count})", size_hint_y=None, height=dp(48))
         details = BoxLayout(orientation="vertical", spacing=dp(8), size_hint_y=None)
         details.bind(minimum_height=details.setter("height"))
-        populate(details)
+        populated = [False]
         record = (title, count, button, details)
         sections.append(record)
         content.add_widget(button)
-        # Keep the collapsed content out of the scroll layout entirely.
+        # Build category contents only when the user first expands it.
         def toggle(_button):
             opened = active[0]
             if opened is not None:
@@ -8635,6 +8635,9 @@ def make_future_developments_screen(go_back):
                 prev_button.text = f"+ {prev_title} ({prev_count})"
                 active[0] = None
             if opened is not record:
+                if not populated[0]:
+                    populate(details)
+                    populated[0] = True
                 index = content.children.index(button)
                 content.add_widget(details, index=index)
                 button.text = f"- {title} ({count})"
